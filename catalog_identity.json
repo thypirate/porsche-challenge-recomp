@@ -1,0 +1,48 @@
+{
+  "format_version": 1,
+  "game": {
+    "name": "Porsche Challenge",
+    "id": "SCUS-94187",
+    "boot_exe": "SCUS_941.87"
+  },
+  "marketing": {
+    "description": "",
+    "publisher": "",
+    "year": "",
+    "region": "USA",
+    "players": 2
+  },
+  "rom_identity": {
+    "cue_name": "Porsche Challenge (USA) (En,Fr,Es).cue",
+    "bin_name": "Porsche Challenge (USA) (En,Fr,Es).bin",
+    "track_counts": [
+      1
+    ],
+    "require_cue": true,
+    "data_track": {
+      "size": 557567472,
+      "md5": "cddb9470fc7f5f9ac43a3434a2e81dde",
+      "sha1": "ce14878c12993046cd788c55a258c5f844cf398c",
+      "crc32": "47c33149"
+    },
+    "disc_fp": "f21d7fe5cf95e94ba0c2633a0f72f064562d94075b9397966c7e7ba88a459823"
+  },
+  "exe": {
+    "load_address": "0x80140000",
+    "entry_pc": "0x80142684",
+    "text_size": "0x0001C800",
+    "stack_base": "0x801FFFF0"
+  },
+  "seeds": {
+    "count": 181,
+    "source": "boot_exe_jal"
+  },
+  "warnings": [
+    "cue has only 1 TRACK \u2014 Track-01-only dumps fail multi-track netplay/catalog gates; prefer a full Redump cue."
+  ],
+  "notes": [
+    "entry_pc/load_address/text_size/stack_base taken from PS-X EXE header.",
+    "seeds are first-pass boot-EXE JAL targets (+ entry); expect to grow as overlays / runtime paths are discovered.",
+    "required_disc_fp is psxrecomp-toc-v1 (matches runtime DiscIdentity)."
+  ]
+}

@@ -1,0 +1,54 @@
+# Autofilled by tools/new_project_layout/probe_disc.py from your legal dump.
+# Review before shipping. Runtime quirks / overlay seeds still need hand work.
+
+[game]
+name = "Porsche Challenge"
+id = "SCUS-94187"
+players = 2
+exe = "disc/SCUS_941.87"
+disc = "disc/Porsche Challenge (USA) (En,Fr,Es).cue"
+load_address = "0x80140000"
+entry_pc = "0x80142684"
+text_size = "0x0001C800"
+stack_base = "0x801FFFF0"
+
+# Digests are for data Track 01 (first BINARY FILE / TRACK 01).
+[prepare_disc]
+out_dir = "disc"
+bin_name = "Porsche Challenge (USA) (En,Fr,Es).bin"
+cue_name = "Porsche Challenge (USA) (En,Fr,Es).cue"
+boot_exe = "SCUS_941.87"
+known_sizes = [557567472]
+known_md5 = [
+  "cddb9470fc7f5f9ac43a3434a2e81dde",
+]
+known_sha1 = [
+  "ce14878c12993046cd788c55a258c5f844cf398c",
+]
+known_crc32 = [
+  "47c33149",
+]
+
+[recompiler]
+seeds = "seeds/ghidra_funcs.txt"
+out_dir = "generated"
+strict = true
+
+[runtime]
+window_title = "Porsche Challenge Recompiled"
+memcard_dir = "saves"
+overlay_cache = true
+
+[video]
+renderer = "opengl"
+aspect_ratio = "4:3"
+
+[controller]
+default_mode = "digital"
+
+# Online mount gate: digests + track count + optional TOC fingerprint
+# (see docs/NETPLAY.md).
+[netplay]
+require_cue = true
+required_tracks = 1
+required_disc_fp = "f21d7fe5cf95e94ba0c2633a0f72f064562d94075b9397966c7e7ba88a459823"

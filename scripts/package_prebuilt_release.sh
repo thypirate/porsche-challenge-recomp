@@ -56,7 +56,7 @@ exec bash "${PACKAGER}" \
   --build-dir "${BUILD_DIR}" \
   --artifact "${ARTIFACT_TAG}" \
   --zip-prefix porschechallenge \
-  --exe-name Porsche_Challenge \
+  --exe-name PorscheChallenge_Recompiled \
   --display-name "Porsche Challenge" \
   --recompiler-build "${RECOMPILER_BUILD}" \
   --version-env RELEASE_VERSION \

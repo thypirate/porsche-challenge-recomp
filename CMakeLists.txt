@@ -9,15 +9,23 @@ if(NOT EXISTS "${PSXRECOMP_ROOT}/runtime/runtime.cmake")
         "If psxrecomp/ is not a submodule, set -DPSXRECOMP_ROOT=<path-to-psxrecomp>.")
 endif()
 
-project(Porsche_Challenge LANGUAGES C CXX)
+project(PorscheChallengeRecomp LANGUAGES C CXX)
 
 # --- Opt-in product surfaces (OFF by default in the framework) -------------
-# Scaffold prompts / flags fill these. Without recomp-ui, PSX_RECOMP_UI is OFF.
+# The shared recomp-ui Dear ImGui launcher is where players pick the disc, the BIOS and their settings. It is
+# built from the recomp-ui checkout at the repo root (submodule: the fork thypirate/recomp-ui, branch feat/smaa,
+# same commit as the Syphon Filter ports), or from -DRECOMP_UI_ROOT=<checkout>. Without one the game boots
+# straight in and settings come only from game.toml, settings.toml and env vars.
 # The wizard (WIZARD_CMAKE_BLOCK / ENABLE_SETUP_WIZARD) is the first-run disc
 # picker; releases are compiled from the committed generated/ C, so it never
 # needs to generate or rebuild anything on a player's machine.
-set(PSX_RECOMP_UI OFF CACHE BOOL
-    "No recomp-ui submodule in this scaffold" FORCE)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recomp-ui/recomp_ui.cmake" OR
+   (RECOMP_UI_ROOT AND EXISTS "${RECOMP_UI_ROOT}/recomp_ui.cmake"))
+    set(PSX_RECOMP_UI ON CACHE BOOL "Build the recomp-ui launcher" FORCE)
+else()
+    message(WARNING "No recomp-ui checkout (recomp-ui/ or -DRECOMP_UI_ROOT): building WITHOUT the launcher")
+    set(PSX_RECOMP_UI OFF CACHE BOOL "No recomp-ui checkout" FORCE)
+endif()
 # Full netplay UI — enable after adding recomp-ui + testing:
 # if(EXISTS "${PSXRECOMP_ROOT}/lib/recomp-net/CMakeLists.txt")
 #     set(PSX_NETPLAY ON CACHE BOOL "…" FORCE)
@@ -43,10 +51,11 @@ psxrecomp_add_game_runtime(psx-runtime
     # ENABLE_NETPLAY_IF_PRESENT
     # NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"
     # ENABLE_SETUP_WIZARD
-    WINDOW_TITLE "Porsche Challenge"
+    WINDOW_TITLE "PorscheChallenge Recompiled"
     DEFAULT_GAME_CONFIG_PATH "game.toml"
     MAX_PLAYERS 2
-    # LAUNCHER_BOXART "${CMAKE_CURRENT_SOURCE_DIR}/launcher_assets/img/boxart.tga"
+    # No LAUNCHER_BOXART: the launcher ships no cover art and draws its placeholder. Players can add their own in
+    # <build dir>/artwork/SCUS-94187/: build-win/ in a checkout, build-release/ in a build kit.
     APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
     # Committed game C (psxrecomp_cli.py generate; git add generated). Release
     # CI configures with -DPSXRECOMP_REQUIRE_GAME_C=ON so a checkout without

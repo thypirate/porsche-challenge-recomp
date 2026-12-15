@@ -7,10 +7,7 @@
 /out/
 /.happypath/
 
-# generated/ is COMMITTED: releases ship the compiled game, and CI builds it
-# from the game C in this repo (psxrecomp_cli.py generate, then git add
-# generated). Never ignore it. Only the framework submodule's own generated/
-# (BIOS backends) stays untracked, and that is the submodule's rule.
+# generated/ is NOT committed in this repo (see "Project policy" at the end).
 # psxrecomp_cli.py work areas (overlay toolchain download, static overlay
 # shard evidence -- the latter holds bytes read from the disc).
 /.cache/
@@ -90,3 +87,14 @@ starvation_dump.jsonl
 !/disc_probe.*.json
 !/disc_set.json
 !/.recomp.json
+
+# Project policy (this repo): generated game C is derived from the disc and is
+# NOT committed (overrides the scaffold's bundled-release default).
+/generated/
+# Local notes and evidence (may quote addresses or decompiled code; never commit)
+/scratchpad.md
+/plan.md
+/why.md
+/evidence/
+/gameplay-recording/
+/SKILL-FEEDBACK.md

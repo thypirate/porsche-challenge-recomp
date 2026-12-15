@@ -1,131 +1,123 @@
-# Porsche Challenge
+# Porsche Challenge Recompiled
+Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
+[psxrecomp](https://github.com/mstan/psxrecomp), using the fork
+[thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
 
-<!-- retcomm-readme-metrics -->
-[![GitHub downloads (all assets, all releases)](https://img.shields.io/github/downloads/thypirate/porsche-challenge-recomp/total)](https://github.com/thypirate/porsche-challenge-recomp/releases)
-[![GitHub downloads (latest release)](https://img.shields.io/github/downloads/thypirate/porsche-challenge-recomp/latest/total)](https://github.com/thypirate/porsche-challenge-recomp/releases/latest)
-[![GitHub release](https://img.shields.io/github/v/release/thypirate/porsche-challenge-recomp)](https://github.com/thypirate/porsche-challenge-recomp/releases/latest)
-<!-- /retcomm-readme-metrics -->
+> [!WARNING]
+> **Work in progress.** This is an unofficial port and there is no release yet. The project has only just started:
+> the disc is identified, but the game does not build or boot yet. You need your own copy of the game, which is
+> not included. A BIOS dump of your own console is recommended; without one the free OpenBIOS is used.
 
-Static recompilation of **Porsche Challenge** built on
-[psxrecomp](https://github.com/mstan/psxrecomp) and
-[recomp-ui](https://github.com/RetroPortingToolKit/recomp-ui).
+# Status
 
-_Add a short pitch in catalog_identity.json / README._
+- **Disc identified**: USA (SCUS-94187). The build checks the dump's checksum and refuses other versions.
+- **Next**: first build and boot to the title screen, then every track and mode playable, then the features
+  of the [Syphon Filter 3](https://github.com/thypirate/syphon-filter-3-recomp) port that suit a racing game,
+  60 fps first.
 
-| | |
-|---|---|
-| Players | 2 |
-| Region | USA |
-| Publisher | — |
-| Year | — |
+# Features
 
-Scaffolded with the New Project Layout. See
-`psxrecomp/docs/GAME_PROJECT_SETUP.md` for the full flow.
+None yet. The plan: high resolution, widescreen, 60 fps Smooth Motion, smooth graphics, colour presets, cleaner
+movies and remapping, set in the game's launcher. The cars, tracks and handling stay as they were.
 
-<!-- retcomm-readme-launcher -->
-## Retro Launcher
+|           |                              |
+| --------- | ---------------------------- |
+| Players   | 1-2                          |
+| Region    | USA                          |
+| Discs     | 1                            |
+| Publisher | Sony Computer Entertainment  |
+| Year      | 1997                         |
 
-You can run this title **standalone** (download the release zip, point it at
-your disc, play), or manage installs, updates, and disc/BIOS wiring with
-**[Retro Launcher](https://github.com/RetroPortingToolKit/Retro-Launcher)** —
-the Retro Compilation Manager hub for self-compiling recomps.
+# How to play
 
-[Downloads](https://github.com/RetroPortingToolKit/Retro-Launcher/releases) ·
-[Full README & features](https://github.com/RetroPortingToolKit/Retro-Launcher#readme)
+You need:
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/RetroPortingToolKit/Retro-Launcher/main/docs/screenshots/hub-and-game-launcher.png" alt="Retro hub with a background build, next to a title’s recomp-ui launcher" width="720">
-</p>
+- **Your own copy of Porsche Challenge** (USA, SCUS-94187), dumped as BIN + CUE.
+- **Recommended: an SCPH-1001 BIOS** dumped from your own console. Without one, the bundled
+  [OpenBIOS](https://github.com/grumpycoders/pcsx-redux) (a free PS1 BIOS) is used.
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/RetroPortingToolKit/Retro-Launcher/main/docs/screenshots/queue-and-background-build.png" alt="Background cmake build with titles queued" width="720">
-</p>
+There is no release yet. Releases will be **build kits**, not the game: the source plus a launcher that builds the
+game on your computer from your own disc. A kit holds no game code, disc data or Sony BIOS.
 
-Retro checks for updates, installs the prebuilt release zips, and automates
-BIOS/ROM/save plumbing so you are not stuck repeating each game’s first run by hand.
-<!-- /retcomm-readme-launcher -->
+# Build from source
 
-## Legal
+For development. On Windows, in Git Bash, with the retcomm `cmake-clang-v1` toolchain pack:
+
+```bash
+git submodule update --init --recursive
+source ~/.local/share/retcomm/toolchains/cmake-clang-v1/latest/env.sh
+./psxrecomp/tools/ci/build_emitters.sh --build-dir build-win-recompiler
+export PSXRECOMP_GAME="$PWD/build-win-recompiler/psxrecomp-game.exe" PSXRECOMP_BIOS="$PWD/build-win-recompiler/psxrecomp-bios.exe"
+python psxrecomp/psxrecomp_cli.py generate --config game.toml --project-root . \
+  --disc "disc/Porsche Challenge (USA) (En,Fr,Es).cue" --bios bios/SCPH1001.BIN
+# Configures, builds, and stages overlay_toolchain/ beside the runtime so
+# streamed overlays can be compiled to native code (a bare cmake build
+# skips that stage and leaves every overlay gap interpreted).
+python psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root . --build-dir build-win --no-pgo
+build-win/PorscheChallenge_Recompiled.exe
+```
+
+Put your dumps in `disc/` and `bios/` first (both are gitignored). `generated/`, the game code recompiled from
+your disc, stays on your machine and is never committed.
+
+Cover art for a source build goes in `build-win\artwork\SCUS-94187\`. A file with `front` in its name is shown
+first.
+
+# Folder structure
+
+```text
+porsche-challenge-recomp/
+├── game.toml, game_options.toml   title config: disc identity, video defaults, options
+├── symbols.toml, psx_symbols.h    names of identified game routines and addresses
+├── seeds/, codegen_setup.*        recompiler inputs (function entry points)
+├── catalog_identity.json, disc_probe.json, .recomp.json   disc identity from the scaffold's probe
+├── mods/preloaded/                option packages, one per feature (Mods page in the launcher)
+├── assets/                        the app icon
+├── packaging/                     release recipe and player instructions
+├── scripts/                       packaging scripts
+├── tools/                         symbol sync
+├── psxrecomp/                     the framework (submodule: thypirate/psxrecomp fork)
+├── recomp-ui/                     the launcher (submodule: thypirate/recomp-ui fork)
+└── VERSION                        base version
+```
+
+
+# Legal
+
+This port's own code (everything outside `psxrecomp/` and `recomp-ui/`) is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE), the same license as the
+[PSXRecomp](psxrecomp/LICENSE) framework it is built on; PSXRecomp's
+[additional permissions](psxrecomp/PERMISSIONS.md) (free access, voluntary
+donations) apply to it. Releases must be free to download and play. Porsche Challenge
+and its artwork are © Sony Interactive Entertainment; Porsche and Boxster are trademarks of
+Dr. Ing. h.c. F. Porsche AG. This project is not affiliated with or endorsed by either. No game data is included.
 
 You must own the original game. Disc images under `disc/` are gitignored and
 must never be committed. Retail BIOS dumps are not redistributed and no C
 derived from one may be committed; releases run on the bundled MIT OpenBIOS.
 
-`generated/` (the recompiled game C) **is committed**: releases ship the
-compiled game, built by CI from that tree. Regenerate and commit it whenever
-seeds or the framework pin change.
 
-Default app icon: `assets/psxrecomp.ico` (and `.png` / `.svg`) — Retro-themed controller mark from `psxrecomp/assets/`. Windows builds embed it via `APP_ICON`.
+# Credits
 
-Optional box art under `launcher_assets/img/` may come from
-[libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails)
-(`Named_Boxarts`); see `BOXART_SOURCE.txt` when present.
+- **Porsche Challenge**: developed by Sony Computer Entertainment Europe (Studio Soho) and published by Sony
+  Computer Entertainment. © Sony Interactive Entertainment. No game data is included in this project
+  (see the disclaimer below).
+- **[PSXRecomp](https://github.com/mstan/psxrecomp)** by mstan: the static recompilation framework this port is
+  built on. This game's framework fixes live in the [thypirate/psxrecomp](https://github.com/thypirate/psxrecomp)
+  fork.
+- **[recomp-ui](https://github.com/RetroPortingToolKit/recomp-ui)**: the launcher, used through the
+  [thypirate/recomp-ui](https://github.com/thypirate/recomp-ui) fork.
+- **[OpenBIOS](https://github.com/grumpycoders/pcsx-redux)** from the PCSX-Redux project: the free PS1 BIOS
+  bundled with releases.
+- **[Beetle PSX](https://github.com/libretro/beetle-psx-libretro)** (Mednafen): the reference emulator the
+  recompiled game is tested against.
+- **[Ghidra](https://github.com/NationalSecurityAgency/ghidra)** and **[REA](https://github.com/morluto/rea)**:
+  reverse engineering of the game's code.
+- **[SDL3](https://github.com/libsdl-org/SDL)**, libchdr, zlib, libwebp, toml11, stb_image, xxHash, json11,
+  TinyCC and the other libraries listed in
+  [psxrecomp/THIRD_PARTY_ATTRIBUTION.md](psxrecomp/THIRD_PARTY_ATTRIBUTION.md).
 
-## Quick start (dev)
 
-```bash
-git submodule update --init --recursive
-./psxrecomp/tools/ci/build_emitters.sh
-python3 psxrecomp/psxrecomp_cli.py generate \
-  --config game.toml --project-root . --disc disc/<your>.cue
-git add generated && git commit -m "Regenerate game C"
-# Configures, builds, and stages overlay_toolchain/ beside the runtime so
-# streamed overlays can be compiled to native shards (a bare cmake build
-# skips that stage and leaves every overlay gap interpreted).
-python3 psxrecomp/psxrecomp_cli.py rebuild \
-  --config game.toml --project-root . --build-dir build-release --no-pgo
-```
+# Disclaimer
 
-Official optimized Windows/Linux releases use the maintained shared builder
-with the title disc available. Commit the desired `VERSION`, source and
-framework pins, then run:
-
-```bash
-scripts/package_release.sh --channel public
-# Use --channel playtest for a non-public package; --platform selects Windows/Linux.
-```
-
-On Windows PowerShell, use
-`psxrecomp/tools/package_title_release.ps1 --channel public`. The generated
-`packaging/release.toml` and player instructions define the title payload.
-The shared builder owns regeneration, qualified build defaults, fresh private
-PGO boot training on supported native toolchains, staging and verification.
-Boot training is a build step, not gameplay qualification or a performance
-claim. See `psxrecomp/docs/RELEASING_A_TITLE.md`.
-
-The separate *Release builds* CI workflow (tag `vX.Y.Z` or dispatch) builds
-committed `generated/` C without a disc on Linux, Windows and macOS. It uses
-`scripts/package_prebuilt_release.sh` and attaches compiled-game ZIPs. That
-explicit prebuilt path does not train selective PGO and is not the official
-optimized-release command. The common builder does not add macOS support.
-
-Studio's current Export action still uses the old prebuilt argument contract;
-use the shared command above for optimized releases until Studio adopts the
-recipe/channel interface. Its packager detection and `packaging/` warning also
-need that adoption; the generated recipe is maintained configuration, not a
-forked packager.
-
-## Symbols
-
-Progressive map: `symbols.toml` → `python3 tools/sync_symbols.py` →
-`psx_symbols.h` (`PSX_FN_*`). See `psxrecomp/docs/SYMBOLS.md`.
-
-## Framework pins
-
-Submodule gitlinks (`psxrecomp`, optional `recomp-ui`, nested `recomp-net`)
-are authoritative. `framework_pins.txt` is an optional scaffold snapshot;
-release CI logs SHAs with `record_pins.sh` but builds whatever the gitlinks
-resolve to. Bump submodules deliberately — do not float on `main`/`master`
-in release CI.
-
-<!-- retcomm-readme-raid -->
----
-
-<p align="center">
-  <sub><b>R.A.I.D. — Retro AI Development</b> · a Discord for AI-assisted retro reverse-engineering, decomp &amp; recomp</sub>
-</p>
-
-<p align="center">
-  <a href="https://discord.gg/Ad9BwSzctP"><img src=".github/raid-discord.png" alt="Join the Retro AI Development (R.A.I.D.) Discord" width="200"></a>
-</p>
-<!-- /retcomm-readme-raid -->
+This is a ai-assisted human-led project, meaning the code, framework fixes and reverse engineering analysis are largely ai-written but i always test the builds and features to make sure the game runs 100% with no issues.

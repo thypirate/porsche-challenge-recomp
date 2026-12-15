@@ -62,6 +62,9 @@ psxrecomp_add_game_runtime(psx-runtime
     # it fails instead of building a setup host.
     GEN_MARKER "generated/SCUS_941.87_dispatch.c"
     GEN_FULL_GLOB "generated/SCUS_941.87_full_*.c"
+    # Static overlay shard that `generate` builds from aot/overlays.json (linked only when present): the packed
+    # game code (CAR.EXE, MENU.BIN, GAME.BIN) the loader-only static pass cannot see.
+    GAME_OVERLAY_STATIC_C "${CMAKE_CURRENT_SOURCE_DIR}/generated/overlays_static.c"
     # CODEGEN_SETUP_SOURCES — add with recomp-ui / wizard later
 )
 

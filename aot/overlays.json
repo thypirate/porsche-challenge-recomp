@@ -1,0 +1,51 @@
+{
+  "schema": "psxrecomp AOT methods v1",
+  "game_id": "SCUS-94187",
+  "static_output": "generated/overlays_static.c",
+  "disc_hashes": {
+    "sha1": "ce14878c12993046cd788c55a258c5f844cf398c"
+  },
+  "cross_image_call_roots": true,
+  "bios_resident": true,
+  "checks": [],
+  "images": [
+    {
+      "method": "sector_lz_files",
+      "sector_size": 2048,
+      "distance_bits": 11,
+      "min_match": 3,
+      "end_word": "0xFFFF",
+      "files": [
+        {
+          "file": "SRC/CAR.EXE",
+          "header_offset": "0x800",
+          "load_addr": "0x80010000",
+          "psx_exe_header": true,
+          "entries": ["0x80041360", "0x80041350", "0x80041340", "0x80041330", "0x80041320", "0x80041310", "0x80041300", "0x800412F0", "0x800412E0", "0x800412D0", "0x800412C0", "0x800412B0", "0x800412A0", "0x80041290", "0x80041280", "0x80041270", "0x80041260", "0x80041250", "0x80041240", "0x80041230", "0x80041220", "0x80041210", "0x80041200", "0x800411F0", "0x800411E0", "0x800411D0", "0x800411C0", "0x800411B0", "0x800411A0", "0x80041190", "0x80041180", "0x80041170", "0x80057A00"],
+          "decoded_sha256": "a6ed4f564aefb3cc72fa4502ce2cdcf7e33302f199d1393dd54b606e2a8176b6",
+          "note": "The game. The boot EXE SCUS_941.87 is only a loader: it reads \\SRC\\CAR.EXE;1 and unpacks it sector by sector with its decompressor 0x80141B64 (per-sector call at 0x801425BC; the first sector skips the size word) to the address in the PS-X EXE header, then runs it. Decoded image byte-identical to Beetle RAM from 0x80010000 to 0x80057F38 apart from the runtime-patched words at 0x80047EDC (observed 2026-12-15). Extra entries: the 32 computed-jump targets of its own decompressor 0x80040E88 (jr $t8, $t8 = 0x80041390 - 16 * len, len 3..34) and 0x80057A00, a callback the kernel IRQ handler calls through a pointer (both seen interpreted in the first AOT smoke)."
+        },
+        {
+          "file": "SRC/MENU.BIN",
+          "header_offset": "0x0",
+          "load_addr": "0x80070F28",
+          "decoded_sha256": "5788e1e6cb5d06588274212449cdb78b854b026c7cba389792b307ff21b37ffe",
+          "entries": ["0x80078A24"],
+          "note": "Front end. CAR.EXE 0x800413EC loads it to the slot pointer at 0x8005E98C (initialised to 0x80070F28 in CAR.EXE data, read only, pinned by CAR.EXE's decoded hash) and calls 0x80078A24 (jal at 0x80041454). Decoded image 99.98 % equal to Beetle RAM at 0x80070F28 in the menus (observed 2026-12-15; the rest is data)."
+        },
+        {
+          "file": "SRC/GAME.BIN",
+          "header_offset": "0x0",
+          "load_addr": "0x80070F28",
+          "decoded_sha256": "641619cebaad15d3372fedd3dfae790e40d9e089cf4aafbb74c3ec9ca20ca584",
+          "entries": ["0x800715B4"],
+          "note": "Race code. CAR.EXE 0x80041488 loads it to the same slot pointer as MENU.BIN (0x8005E98C = 0x80070F28) and calls 0x800715B4 (jal at 0x800414FC). Not yet seen in RAM (needs a race)."
+        }
+      ]
+    }
+  ],
+  "expected_records": 4,
+  "notes": [
+    "One disc (SCUS-94187, USA). All game code is packed: CAR.EXE (0x80010000-0x80071000) and the MENU.BIN / GAME.BIN slot (0x80070F28) are unpacked from sector-chunked LZ streams by the game's own loaders; the format is read from the loader's decompressor, not from RAM. The slot overlaps the last 0xD8 bytes of the CAR.EXE image (data). expected_records = 3 images + the BIOS resident recipe."
+  ]
+}

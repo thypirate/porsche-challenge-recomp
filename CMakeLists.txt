@@ -66,7 +66,7 @@ psxrecomp_add_game_runtime(psx-runtime
     # game code (CAR.EXE, MENU.BIN, GAME.BIN) the loader-only static pass cannot see.
     GAME_OVERLAY_STATIC_C "${CMAKE_CURRENT_SOURCE_DIR}/generated/overlays_static.c"
     # CODEGEN_SETUP_SOURCES — add with recomp-ui / wizard later
-    EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_scene.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_detail.c"
+    EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_scene.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_detail.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_widescreen.c"
 )
 
 # Stage runtime configs next to the exe for direct build/ launches. Only copy

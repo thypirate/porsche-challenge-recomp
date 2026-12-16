@@ -1,0 +1,39 @@
+format_version = 7
+id = "pc.enhancement.controls"
+version = "1.0.0"
+name = "Analog Controls"
+author = "porsche-challenge-recomp"
+description = "Plays with a modern gamepad's sticks and triggers: the left stick steers, the right trigger accelerates and the left trigger brakes, through the game's own analog controller support. Cross, Square and the D-pad keep working. A keyboard keeps the game's digital layout. Original keeps the PlayStation pad as the game first sees it. PC_CONTROLS=1/0 overrides the choice for a test run."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94187"
+
+[[feature]]
+id = "controls"
+name = "Analog Controls"
+description = "Steer with the left stick, accelerate and brake with the triggers."
+group = "Gameplay"
+default_enabled = true
+
+[[option]]
+feature = "controls"
+id = "controls"
+label = "Controls"
+description = "Modern presents an analog DualShock to the game whenever a gamepad is connected: left stick steering, right trigger throttle, left trigger brake (the right stick still works, and Cross, Square and the D-pad too). Original keeps the digital pad the game sees first: D-pad steering, Cross and Square pedals."
+group = "Gameplay"
+type = "choice"
+default = "modern"
+
+[[option.choice]]
+value = "modern"
+label = "Modern"
+
+[[option.choice]]
+value = "original"
+label = "Original"
+
+[[plugin]]
+feature = "controls"
+id = "pc.controls"

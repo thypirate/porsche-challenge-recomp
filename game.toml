@@ -33,6 +33,26 @@ known_crc32 = [
 seeds = "seeds/ghidra_funcs.txt"
 out_dir = "generated"
 strict = true
+# Mod instruction hooks.
+# pc.enhancement.smooth-motion (src/pc_scene.c): libgpu's queue calls in DrawOTagEnv (the race list; seals the frame)
+# and DrawOTag (first line), then the race renderers' entries and every swc2 SXY store
+# (analysis/phase3/smooth/sites.json, local).
+mod_instruction_sites = ["0x80049830", "0x800496AC", "0x8001FFC8", "0x80020134", "0x80020138", "0x8002013C",
+                         "0x800202F0", "0x800202F4", "0x800202F8", "0x8002031C", "0x80020420", "0x80020528",
+                         "0x8002052C", "0x80020530", "0x800206B4", "0x800206B8", "0x800206BC", "0x800206F8",
+                         "0x800208E8", "0x800208EC", "0x800208F0", "0x80020A58", "0x80020A5C", "0x80020A60",
+                         "0x80020A98", "0x80020B54", "0x80020E68", "0x800211F4", "0x80022AC4", "0x80022AC8",
+                         "0x80022ACC", "0x80022F3C", "0x80022F40", "0x80022F44", "0x8002306C", "0x800235B4",
+                         "0x80023944", "0x80023D34", "0x80023E9C", "0x80023F6C", "0x80024054", "0x8002413C",
+                         "0x800242E4", "0x8002444C", "0x80024450", "0x80024454", "0x800245F0", "0x800245F4",
+                         "0x800245F8", "0x80024630", "0x800247D8", "0x800247DC", "0x800247E0", "0x80024990",
+                         "0x800249E0", "0x800249E4", "0x800249E8", "0x80024B68", "0x80024C38", "0x80024D20",
+                         "0x80024E08", "0x800282B0", "0x80028E38", "0x80028E3C", "0x80028E40", "0x80029494",
+                         "0x80029C88", "0x80029C8C", "0x80029C90", "0x80029CD0", "0x8003526C", "0x8003538C",
+                         "0x80035390", "0x80035394", "0x800353CC", "0x80035620", "0x80035624", "0x80035628",
+                         "0x80035660", "0x80036E5C", "0x80036FC8", "0x80036FCC", "0x80036FD0", "0x80037008",
+                         "0x8003858C", "0x80038EF4", "0x80038EF8", "0x80038EFC", "0x800393EC", "0x80039818",
+                         "0x8003981C", "0x80039820"]
 
 [runtime]
 window_title = "PorscheChallenge Recompiled"
@@ -42,6 +62,10 @@ overlay_cache = true
 [video]
 renderer = "opengl"
 aspect_ratio = "4:3"
+# Smooth Motion (pc.enhancement.smooth-motion) presents at every vblank: vsync off, the runtime's wall-clock pacer
+# keeps the 60 Hz cadence (as in the Syphon Filter ports, where vsync on made the governor skip most in-betweens).
+# PSX_VSYNC=1 restores vsync for one run.
+vsync = "off"
 
 [controller]
 default_mode = "digital"

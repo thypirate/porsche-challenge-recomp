@@ -1,0 +1,56 @@
+format_version = 5
+id = "pc.enhancement.detail"
+version = "1.0.0"
+name = "View Distance and Car Detail"
+author = "porsche-challenge-recomp"
+description = "Lets the track draw further ahead in one-player races, and keeps every drawn car's wheels and lights at any distance. Both are on by default (Far and Full); Original restores the game's own behaviour. PC_VIEW=<segments> and PC_CAR_DETAIL=1/0 override the choice for a test run."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94187"
+
+[[feature]]
+id = "detail"
+name = "View Distance and Car Detail"
+description = "Draw more of the track ahead, and full car detail at a distance."
+group = "Video"
+default_enabled = true
+
+[[option]]
+feature = "detail"
+id = "view_distance"
+label = "View distance"
+description = "Original draws the track's own view length (2 to 10 segments ahead). Far draws up to 18 segments ahead and twice the depth in one-player races."
+group = "Video"
+type = "choice"
+default = "far"
+
+[[option.choice]]
+value = "original"
+label = "Original"
+
+[[option.choice]]
+value = "far"
+label = "Far"
+
+[[option]]
+feature = "detail"
+id = "car_detail"
+label = "Car detail"
+description = "Original drops a car's lights and parts beyond a distance and its wheels further away. Full keeps them at any distance."
+group = "Video"
+type = "choice"
+default = "full"
+
+[[option.choice]]
+value = "original"
+label = "Original"
+
+[[option.choice]]
+value = "full"
+label = "Full"
+
+[[plugin]]
+feature = "detail"
+id = "pc.detail"

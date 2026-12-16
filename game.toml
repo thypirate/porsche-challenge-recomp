@@ -53,8 +53,9 @@ mod_instruction_sites = ["0x80049830", "0x800496AC", "0x8001FFC8", "0x80020134",
                          "0x80035660", "0x80036E5C", "0x80036FC8", "0x80036FCC", "0x80036FD0", "0x80037008",
                          "0x8003858C", "0x80038EF4", "0x80038EF8", "0x80038EFC", "0x800393EC", "0x80039818",
                          "0x8003981C", "0x80039820",
-                         # pc.enhancement.detail (src/pc_detail.c): draw walk length and loop test, unpack walk length, car distance cuts.
-                         "0x80021CF8", "0x80021E2C", "0x80021FDC", "0x8002BDA8", "0x80027B50", "0x80027B5C"]
+                         # pc.enhancement.detail (src/pc_detail.c): draw walk length and loop test, unpack walk length, car distance cuts, car model slots.
+                         "0x80021CF8", "0x80021E2C", "0x80021FDC", "0x8002BDA8", "0x80027B50", "0x80027B5C",
+                         "0x80026D3C", "0x80026DC8", "0x80026DD8", "0x80026DE0", "0x80027A60", "0x80027A8C"]
 
 [runtime]
 window_title = "PorscheChallenge Recompiled"

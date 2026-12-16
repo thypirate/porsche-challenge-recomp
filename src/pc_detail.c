@@ -18,7 +18,22 @@
  * compared with 4,000,000 at 0x80027B50) and the wheels beyond ~3162 units (10,000,000 at 0x80027B5C). "Full"
  * lifts both limits, so every drawn car keeps its wheels and lights at any distance.
  *
- * Both options are off ("original") by default. PC_VIEW=<segments> and PC_CAR_DETAIL=1/0 override the launcher
+ * Car models. A car's polygons are prebuilt packets, one copy per display buffer, so a car model in memory can draw
+ * only one car per frame. At track load (0x80026D3C) the game copies its two templates (level 0 full, level 1 low,
+ * slot 0 of each) into per-frame slots: 0x800D4DE4 + level * 0x1D0 + slot * 0x74, 4 slots per level. The copy count
+ * per level is the per-frame cap, 0x8005D3FC + players * 8 + level * 4: one player 1 full + 3 low, two players 2 + 2.
+ * The car draw (0x80027914) takes the car's requested level (word 0x800CB088 + car * 0x138 + view * 4, by
+ * distance), falls back to level 1 when the level-0 slots are used up, and skips the car when level 1 is used up
+ * too: with 5 or more cars in view one is not drawn. Copies come from the game's bump heap (0x8003FAC8, low pointer
+ * 0x8005E9B8), which has about 20 KB left in a race, so more copies need the 8 MB RAM package.
+ * "Full" (one player, 8 MB active): the level-0 allocation makes 8 slots (indices 1..7 run on into the level-1
+ * slots, 4 * 0x74 = 0x1D0), all copies of the full template, allocated above 2 MB (0x80200000 up) by swapping the
+ * heap pointer around each copy; level 1 makes none. Every car then asks for level 0 and the level-0 cap follows the
+ * slots that hold such a copy, so all 7 cars draw with the full model. The time trial ghost is drawn from its own
+ * fixed slot (level-1 slot 1, made translucent by 0x80029F38) and keeps the game's choice of level. The draw checks
+ * the slots in RAM, not a host flag, so a savestate from either setting draws correctly.
+ *
+ * Both options are on ("far", "full") by default; "original" restores the game's own behaviour. PC_VIEW=<segments> and PC_CAR_DETAIL=1/0 override the launcher
  * for a test run. Debug: mod_cmd pc_detail [stats | reset].
  * Addresses: SCUS-94187 CAR.EXE; scratchpad.md "Feature 2 research" (local). */
 
@@ -42,20 +57,38 @@
 #define PC_WANT_DEPTH 0x8005D910u /* s32: recursion depth of the unpack-list walk */
 #define PC_TRAVEL_DIR 0x8009C820u /* s32: 1 or 2, the car's direction along the track (set by the draw list) */
 
+#define PC_HEAP_LOW   0x8005E9B8u /* u32: the game's bump heap pointer (0x8003FAC8 allocates from it) */
+#define PC_SLOT_BASE  0x800D4DE4u /* car model slots: + level * 0x1D0 + slot * 0x74 */
+#define PC_SLOT_SIZE  0x74u
+#define PC_SLOTS_FULL 8u          /* level 0 slots 0..3 then level 1 slots 0..3, all full copies */
+#define PC_EXT_BASE   0x80200000u /* car copies above retail RAM (8 MB RAM package) */
+#define PC_EXT_END    0x80800000u
+
 #define ZSF3_ORIG 0x155u
 #define ZSF4_ORIG 0x100u
 
+#define REG_V0 2
 #define REG_V1 3
 #define REG_A1 5
+#define REG_T1 9
+#define REG_S0 16
+#define REG_S1 17
 #define REG_S3 19
 #define REG_S4 20
 #define REG_S6 22
+#define REG_SP 29
+
+int psx_ram_8mb_active(void); /* runtime (psx_memory.h) */
 
 static int s_view;        /* 0: original, else segments ahead (one player) */
 static int s_back = PC_BACK_FAR;
 static int s_zsf_half = 1; /* PC_VIEW_ZSF=0 keeps the original depth scale (test) */
 static int s_car_full;    /* 1: wheels and lights at any distance */
 static uint64_t s_walks, s_raised, s_stopped, s_car_lifts, s_list_max;
+static int s_alloc_full;          /* this track load makes full copies for every slot */
+static uint32_t s_ext = PC_EXT_BASE, s_heap_saved;
+static int s_swapped;
+static uint64_t s_copies, s_forced, s_extra;
 
 static uint32_t rd8(uint32_t a) { return (psx_mod_read_word(a & ~3u) >> ((a & 3u) * 8)) & 0xFFu; }
 static uint32_t rd32(uint32_t a) { return psx_mod_read_word(a); }
@@ -122,6 +155,64 @@ static void car_wheels(struct CPUState* cpu, uint32_t a) {
     cpu->gpr[REG_A1] = 0x7FFFFFFFu;
 }
 
+static int in_ext(uint32_t p) { return p >= PC_EXT_BASE && p < PC_EXT_END; }
+static void wr32(uint32_t a, uint32_t v) { psx_mod_write_word(a, v); }
+
+/* 0x80026D3C addu $s3,$zr,$zr: start of the slot allocation (level loop, $s3 = level). */
+static void alloc_begin(struct CPUState* cpu, uint32_t a) {
+    (void)cpu;
+    (void)a;
+    s_alloc_full = s_car_full && psx_ram_8mb_active() && rd8(PC_PLAYERS) == 1;
+    s_ext = PC_EXT_BASE;
+    s_swapped = 0;
+}
+/* 0x80026DC8 slt $v0,$s1,$s0: $s0 = slots to fill for level $s3 (slot 0 is the template itself). */
+static void alloc_count(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!s_alloc_full) return;
+    cpu->gpr[REG_S0] = cpu->gpr[REG_S3] == 0 ? PC_SLOTS_FULL : 1u;
+}
+/* 0x80026DD8 jal 0x80026A48 (copy the template into slot $s1) and 0x80026DE0, where it returns: the copy's
+ * allocations go to the area above 2 MB. */
+static void copy_call(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!s_alloc_full || cpu->gpr[REG_S3] != 0) return;
+    s_heap_saved = rd32(PC_HEAP_LOW);
+    wr32(PC_HEAP_LOW, s_ext);
+    s_swapped = 1;
+}
+static void copy_ret(struct CPUState* cpu, uint32_t a) {
+    (void)cpu;
+    (void)a;
+    if (!s_swapped) return;
+    s_ext = rd32(PC_HEAP_LOW);
+    wr32(PC_HEAP_LOW, s_heap_saved);
+    s_swapped = 0;
+    s_copies++;
+}
+
+/* Slot n of the level-0 run holds a full copy above 2 MB (made by "full" at this track's load). */
+static int full_slot(uint32_t n) {
+    return n < PC_SLOTS_FULL && in_ext(rd32(PC_SLOT_BASE + n * PC_SLOT_SIZE));
+}
+static int models_on(void) { return s_car_full && rd8(PC_PLAYERS) == 1 && full_slot(1); }
+
+/* 0x80027A60 bne $t1,$zr: $t1 = the car's requested level; [$sp+0x68] = 1 for the time trial ghost (fixed slot). */
+static void draw_level(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!cpu->gpr[REG_T1] || !models_on() || rd32(cpu->gpr[REG_SP] + 0x68u)) return;
+    cpu->gpr[REG_T1] = 0;
+    s_forced++;
+}
+/* 0x80027A8C slt $v1,$v1,$v0: $v1 = level-0 slots used this frame, $v0 = the cap. */
+static void draw_cap(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    const uint32_t used = cpu->gpr[REG_V1];
+    if ((int32_t)used < (int32_t)cpu->gpr[REG_V0] || !models_on() || !full_slot(used)) return;
+    cpu->gpr[REG_V0] = used + 1u;
+    s_extra++;
+}
+
 static void read_options(void) {
     char v[32];
     s_view = 0;
@@ -155,13 +246,17 @@ static int option_changed(const char* option_id, const char* value) {
 static int command(const char* args, char* reply, int cap) {
     if (args && !strcmp(args, "reset")) {
         s_walks = s_raised = s_stopped = s_car_lifts = s_list_max = 0;
+        s_copies = s_forced = s_extra = 0;
         return snprintf(reply, (size_t)cap, "{\"reset\":1}");
     }
     return snprintf(reply, (size_t)cap,
                     "{\"view\":%d,\"car_full\":%d,\"walks\":%llu,\"raised\":%llu,\"stopped\":%llu,\"list_max\":%llu,"
-                    "\"car_lifts\":%llu}",
+                    "\"car_lifts\":%llu,\"ram8\":%d,\"models\":%d,\"copies\":%llu,\"ext_used\":%u,\"forced\":%llu,"
+                    "\"extra\":%llu}",
                     s_view, s_car_full, (unsigned long long)s_walks, (unsigned long long)s_raised,
-                    (unsigned long long)s_stopped, (unsigned long long)s_list_max, (unsigned long long)s_car_lifts);
+                    (unsigned long long)s_stopped, (unsigned long long)s_list_max, (unsigned long long)s_car_lifts, psx_ram_8mb_active(), models_on(),
+                    (unsigned long long)s_copies, (unsigned)(s_ext - PC_EXT_BASE), (unsigned long long)s_forced,
+                    (unsigned long long)s_extra);
 }
 
 PSX_MOD_CONSTRUCTOR(pc_register_detail) {
@@ -174,4 +269,10 @@ PSX_MOD_CONSTRUCTOR(pc_register_detail) {
     (void)psx_mod_register_instruction_plugin(ID, 0x8002BDA8u, 0x1AC0004Eu, want_start); /* blez s6 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80027B50u, 0x006A502Au, car_parts);  /* slt t2,v1,t2 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80027B5Cu, 0x00AA502Au, car_wheels); /* slt t2,a1,t2 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80026D3Cu, 0x00009821u, alloc_begin); /* addu s3,zr,zr */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80026DC8u, 0x0230102Au, alloc_count); /* slt v0,s1,s0 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80026DD8u, 0x0C009A92u, copy_call);   /* jal 0x80026A48 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80026DE0u, 0x26310001u, copy_ret);    /* addiu s1,s1,1 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80027A60u, 0x1520000Eu, draw_level);  /* bne t1,zr */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80027A8Cu, 0x0062182Au, draw_cap);    /* slt v1,v1,v0 */
 }

@@ -39,6 +39,7 @@
 #include "cpu_state.h"
 #include "pgxp.h"
 #include "presentation_gpu.h"
+#include "psx_memory.h"
 
 /* Camera cuts between paired scenes (start orbit, replays) are handled in a later step: none yet. */
 static uint32_t camera_handoff(void) { return 0; }
@@ -1396,9 +1397,10 @@ static void ot_dma(struct CPUState* cpu, uint32_t a) {
     s_walk.lists++;
     sprite_bind();
     const uint32_t n0 = s_fill->ntris;
-    uint32_t p = cpu->gpr[5] & 0x1FFFFCu; /* Porsche: libgpu's queue call, a1 = the list head */
+    const uint32_t ram = memory_get_ram_bytes(); /* 2 MB retail, 8 MB with the 8 MB RAM package */
+    uint32_t p = cpu->gpr[5] & (ram - 4u); /* Porsche: libgpu's queue call, a1 = the list head */
     uint32_t w[256], wa[256];
-    for (int guard = 0; guard < 65536 && p != 0xFFFFFCu && p < 0x200000u; guard++) {
+    for (int guard = 0; guard < 65536 && p != 0xFFFFFCu && p < ram; guard++) {
         const uint32_t tag = psx_mod_read_word(0x80000000u | p), len = tag >> 24;
         if (len) {
             for (uint32_t k = 0; k < len && k < 256; k++) {

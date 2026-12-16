@@ -1,9 +1,9 @@
-format_version = 5
+format_version = 7
 id = "pc.enhancement.detail"
 version = "1.0.0"
 name = "View Distance and Car Detail"
 author = "porsche-challenge-recomp"
-description = "Lets the track draw further ahead in one-player races, and keeps every drawn car's wheels and lights at any distance. Both are on by default (Far and Full); Original restores the game's own behaviour. PC_VIEW=<segments> and PC_CAR_DETAIL=1/0 override the choice for a test run."
+description = "Lets the track draw further ahead in one-player races, and draws every car with its full model and its wheels and lights at any distance. Both are on by default (Far and Full); Original restores the game's own behaviour. PC_VIEW=<segments> and PC_CAR_DETAIL=1/0 override the choice for a test run."
 resolver = "declarative"
 save_compatibility = "shared"
 
@@ -38,7 +38,7 @@ label = "Far"
 feature = "detail"
 id = "car_detail"
 label = "Car detail"
-description = "Original drops a car's lights and parts beyond a distance and its wheels further away. Full keeps them at any distance."
+description = "Original uses the game's simpler model for distant cars, drops their lights, parts and wheels further away, and draws at most 4 cars at once. Full draws every car (up to 7) with the full model, wheels and lights at any distance in one-player races. Full uses the 8 MB RAM mode, so savestates made with Original do not load with Full, and the other way round."
 group = "Video"
 type = "choice"
 default = "full"
@@ -50,6 +50,13 @@ label = "Original"
 [[option.choice]]
 value = "full"
 label = "Full"
+
+# Full car models put the extra copies above 2 MB.
+[[requirement]]
+feature = "detail"
+package = "psx.enhancement.8mb-ram"
+requires_feature = "8mb-ram"
+when = { car_detail = "full" }
 
 [[plugin]]
 feature = "detail"

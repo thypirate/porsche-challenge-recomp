@@ -1,0 +1,39 @@
+format_version = 5
+id = "pc.enhancement.smooth-motion"
+version = "1.0.0"
+name = "Smooth Motion"
+author = "porsche-challenge-recomp"
+description = "Shows one in-between frame for every game frame in races (30 -> 60 fps), interpolating the track, cars and objects. The game itself still runs at 30 fps, with no added input lag. Two-player stays at 30 fps. OpenGL only. PC_60FPS=1 (or 0) overrides the choice for a test run."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94187"
+
+[[feature]]
+id = "smooth-motion"
+name = "Smooth Motion"
+description = "In-between frames: races move at 60 fps while the game runs at its original 30 fps."
+group = "Video"
+default_enabled = true
+
+[[option]]
+feature = "smooth-motion"
+id = "frame_rate"
+label = "Frame rate"
+description = "Original shows the PS1's 30 fps. Smooth 60 fps draws an in-between frame for each game frame (OpenGL only)."
+group = "Video"
+type = "choice"
+default = "smooth"
+
+[[option.choice]]
+value = "original"
+label = "Original 30 fps"
+
+[[option.choice]]
+value = "smooth"
+label = "Smooth 60 fps (default)"
+
+[[plugin]]
+feature = "smooth-motion"
+id = "pc.scene"

@@ -55,7 +55,9 @@ mod_instruction_sites = ["0x80049830", "0x800496AC", "0x8001FFC8", "0x80020134",
                          "0x8003981C", "0x80039820",
                          # pc.enhancement.detail (src/pc_detail.c): draw walk length and loop test, unpack walk length, car distance cuts, car model slots.
                          "0x80021CF8", "0x80021E2C", "0x80021FDC", "0x8002BDA8", "0x80027B50", "0x80027B5C",
-                         "0x80026D3C", "0x80026DC8", "0x80026DD8", "0x80026DE0", "0x80027A60", "0x80027A8C"]
+                         "0x80026D3C", "0x80026DC8", "0x80026DD8", "0x80026DE0", "0x80027A60", "0x80027A8C",
+                         # pc.enhancement.widescreen (src/pc_widescreen.c): sky gradient (one and two players), hill line.
+                         "0x80035BBC", "0x80035C6C", "0x8003590C"]
 
 [runtime]
 window_title = "PorscheChallenge Recompiled"
@@ -69,6 +71,32 @@ aspect_ratio = "4:3"
 # keeps the 60 Hz cadence (as in the Syphon Filter ports, where vsync on made the governor skip most in-betweens).
 # PSX_VSYNC=1 restores vsync for one run.
 vsync = "off"
+
+[widescreen]
+# Races are wide; menus and movies stay 4:3. The word at 0x8005E988 is the loaded code overlay: 1 MENU.BIN, 2 GAME.BIN
+# (track loading, race, results, replay). Checked 2026-12-16 on track and championship saves (word 2).
+gameplay_state_addr = "0x8005E988"
+gameplay_state_values = ["0x2"]
+# A 3D title: without this the runtime's 2D-scene classifier (no polygon overhang recorded) presents races at 4:3.
+gte_game_mode = true
+
+# The race renderers drop polygons by screen X against the 512-wide 4:3 screen, so props at the revealed edges
+# lost pieces (pole fragments at the right edge, 2026-12-16). Each site is `sltiu rt, X, W`; while wide it keeps
+# -m <= X < W + m (m = the revealed margin), and at 4:3 it is the original test.
+[widescreen.cull]
+screen_x_sites = [
+  # track faces: `addiu x,x,0x20; andi 0xffff; sltiu v0,v0,0x240` per corner (keep if any corner in -32..543)
+  "0x8002070C", "0x80020728", "0x80020744", "0x80020760",   # 0x80020420
+  "0x80021208", "0x80021224", "0x80021240", "0x8002125C",   # 0x80020B54
+  "0x80023080", "0x8002309C", "0x800230B8", "0x800230D4",   # 0x80021FDC
+  "0x80023D48", "0x80023D64", "0x80023D80", "0x80023D9C",   # 0x800235B4
+  "0x800249FC", "0x80024A18", "0x80024A34", "0x80024A50",   # 0x800242E4
+  # near-clip outcodes: `sltiu v0,v1,0x201` = corner inside 0..512
+  "0x80023EA8", "0x80023F78", "0x80024060", "0x80024148",   # 0x800235B4
+  "0x80024B74", "0x80024C44", "0x80024D2C", "0x80024E14",   # 0x800242E4
+  "0x80039830",                                             # rain/snow drop: `sltiu v0,v0,0x201`
+  "0x8002026C",                                             # segment extra mesh: `addiu +199; sltiu 0x38f`
+]
 
 [controller]
 default_mode = "digital"

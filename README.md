@@ -27,8 +27,8 @@ they were.
 
 - **60 fps Smooth Motion**: one-player races run at 60 fps instead of 30, built from the game's own geometry. The
   game itself still runs at its original speed. Two-player stays at 30 fps.
-- **Widescreen**: 16:9 or 21:9 in one-player races, with the sky, scenery and track filling the extra width.
-  Two-player stays 4:3.
+- **Widescreen**: 16:9 or 21:9 in races, with the sky, scenery and track filling the extra width. Two-player
+  split screen goes wide too, with the line between the two views running the full width.
 - **Far view**: the track and scenery are drawn about twice as far ahead.
 - **Full car detail**: every car is drawn with its full model, with wheels and lights at any distance, and no car
   disappears when many are on screen.

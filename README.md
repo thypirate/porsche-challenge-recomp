@@ -1,24 +1,44 @@
 # Porsche Challenge Recompiled
+
+![The recompiled port on the Alpine track, before the start](assets/pc-alpine-intro.jpg)
+
 Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
 [psxrecomp](https://github.com/mstan/psxrecomp), using the fork
 [thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
 
 > [!WARNING]
-> **Work in progress.** This is an unofficial port and there is no release yet. The project has only just started:
-> the disc is identified, but the game does not build or boot yet. You need your own copy of the game, which is
-> not included. A BIOS dump of your own console is recommended; without one the free OpenBIOS is used.
+> **Work in progress.** This is an unofficial port and there is no release yet. The game builds, runs natively and
+> plays, but it has not had a full release playtest. You need your own copy of the game, which is not included.
+> A BIOS dump of your own console is recommended; without one the free OpenBIOS is used.
 
 # Status
 
-- **Disc identified**: USA (SCUS-94187). The build checks the dump's checksum and refuses other versions.
-- **Next**: first build and boot to the title screen, then every track and mode playable, then the features
-  of the [Syphon Filter 3](https://github.com/thypirate/syphon-filter-3-recomp) port that suit a racing game,
-  60 fps first.
+- **Disc**: USA (SCUS-94187). The build checks the dump's checksum and refuses other versions.
+- **Runs natively**: the game's packed code (`CAR.EXE`, `MENU.BIN`, `GAME.BIN`) is unpacked from your disc at build
+  time and recompiled, so almost all of it runs as native code.
+- **Tested**: all 12 practice tracks (normal, long and interactive), a championship race, time trial, two-player and
+  the attract demo.
+- **Next**: button remapping, then the first release.
 
 # Features
 
-None yet. The plan: high resolution, widescreen, 60 fps Smooth Motion, smooth graphics, colour presets, cleaner
-movies and remapping, set in the game's launcher. The cars, tracks and handling stay as they were.
+Set in the game's launcher. Each one can be switched back to the original. The cars, tracks and handling stay as
+they were.
+
+- **60 fps Smooth Motion**: one-player races run at 60 fps instead of 30, built from the game's own geometry. The
+  game itself still runs at its original speed. Two-player stays at 30 fps.
+- **Widescreen**: 16:9 or 21:9 in one-player races, with the sky, scenery and track filling the extra width.
+  Two-player stays 4:3.
+- **Far view**: the track and scenery are drawn about twice as far ahead.
+- **Full car detail**: every car is drawn with its full model, with wheels and lights at any distance, and no car
+  disappears when many are on screen.
+- **Steady geometry (PGXP)**: roads, walls and scenery no longer wobble or show cracks between polygons, and
+  textures no longer warp. Close-up cars and drivers are drawn in their true front-to-back order.
+- **Look settings**: steadier 3D textures with less shimmer in the distance, fine dithering instead of the PS1's
+  coarse grain, and a light sharpen and colour polish on 3D only. The HUD, menus and movies keep their original
+  pixels. Vivid, Cinematic and Crisp presets are also available.
+- **Analog controls**: with a gamepad, the right trigger is the throttle and the left trigger the brake, both
+  pressure-sensitive, and the left stick steers.
 
 |           |                              |
 | --------- | ---------------------------- |
@@ -72,7 +92,7 @@ porsche-challenge-recomp/
 ├── seeds/, codegen_setup.*        recompiler inputs (function entry points)
 ├── catalog_identity.json, disc_probe.json, .recomp.json   disc identity from the scaffold's probe
 ├── mods/preloaded/                option packages, one per feature (Mods page in the launcher)
-├── assets/                        the app icon
+├── assets/                        the app icon and the README screenshot
 ├── packaging/                     release recipe and player instructions
 ├── scripts/                       packaging scripts
 ├── tools/                         symbol sync

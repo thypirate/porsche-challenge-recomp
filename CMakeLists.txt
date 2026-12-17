@@ -71,6 +71,17 @@ psxrecomp_add_game_runtime(psx-runtime
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_scene.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_detail.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_widescreen.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_controls.c"
 )
 
+# Stage the look presets (shaders/*.pfx, *.glsl) next to the exe: game.toml's [video] post_shader names
+# shaders/polish.pfx relative to the game root, and the launcher lists every shaders/*.pfx.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    add_custom_command(TARGET psx-runtime POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+            "$<TARGET_FILE_DIR:psx-runtime>/shaders"
+        COMMENT "Staging shaders/"
+        VERBATIM)
+endif()
+
 # Stage runtime configs next to the exe for direct build/ launches. Only copy
 # files that exist — never fail POST_BUILD when game_options.toml is absent.
 foreach(_PSX_RUNTIME_CONFIG game.toml game_options.toml)

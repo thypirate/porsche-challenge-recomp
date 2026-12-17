@@ -89,6 +89,18 @@ perspective_texturing = true
 # good order: at a halted frame on each track, depth on vs off differs in 0-0.15% of the picture (a figure behind a
 # fence on Stuttgart). The sky, hills and HUD are unaffected. PSX_PGXP_DEPTH=0 turns it off.
 pgxp_depth_buffer = true
+# Look (Display page; each is only a baseline the player can change): stable 3D texture filtering, fine dithering
+# and the polish post shader (light sharpening, clarity and colour on 3D pixels only; shaders/ is staged next to the
+# exe), as in the Syphon Filter ports. Classic PS1 look = Texture filtering nearest, Dithering on, Post-effect
+# "Off (original picture)". Measured 2026-12-16 (present_shot at race tick 200, four tracks): 10-34% of the picture
+# changes, the HUD ("GO") keeps its exact pixels; no measurable 60 fps cost (in-betweens drawn vary 56-253 of ~250
+# with host load in classic and new alike). No movie filter: the intro movie's frames never reach the framework's
+# MDEC-tagged upload path (fmv_upload_filter uploads 0, 24-bit fmv_filter frames 0), so it changes no pixel.
+texture_filtering = "stable"
+dithering = "fine"
+post_shader = "shaders/polish.pfx"
+texture_lod = "off"
+anisotropic_filtering = 1
 # Smooth Motion (pc.enhancement.smooth-motion) presents at every vblank: vsync off, the runtime's wall-clock pacer
 # keeps the 60 Hz cadence (as in the Syphon Filter ports, where vsync on made the governor skip most in-betweens).
 # PSX_VSYNC=1 restores vsync for one run.

@@ -6,8 +6,10 @@
  * for a test run; any aspect is capped at 21:9. 4:3 keeps the original view.
  * Races are wide; menus, loading screens and movies stay 4:3: game.toml [widescreen] gameplay_state_addr is the
  * loaded-overlay word 0x8005E988 (1 MENU.BIN, 2 GAME.BIN; scratchpad "overlays check", local).
- * Two-player races stay 4:3 for now (u8 0x800D4977 = 2): with the wider view their hills showed gaps at the left
- * edge (2026-12-16), and the split screen is its own later feature, like its 60 fps.
+ * Two-player races (u8 0x800D4977 = 2) are wide too when the 8 MB RAM mode is on (the default, Full car detail),
+ * with the split line drawn across the margins (below); without it they stay 4:3. Two-player stays at 30 fps.
+ * O 2026-12-17 (present_shot, Stuttgart two-player save, 16:9, driving): both views wide, rows 119-120 black at the
+ * left margin, centre and right margin in every shot.
  *
  * Sky. The race sky (0x800359E0) is a flat colour-gradient quad, 512 x 100, drawn from prebuilt packets at
  * 0x800B277C + view * 0x24 + buffer * 0x48 (AddPrim at 0x80035BE0 for one player, 0x80035C6C for two), then the hills and far scenery go
@@ -55,6 +57,7 @@ static void side_fill_activate(void) {
 
 #define PC_SKY_PACKETS 0x800B277Cu
 #define PC_MIRROR 0x8005D2C0u /* nonzero: mirror mode, screen x flipped as 0x1FF - x after projection */
+#define REG_A0 4
 #define REG_A1 5
 #define REG_S3 19
 #define REG_S4 20
@@ -65,9 +68,58 @@ static void side_fill_activate(void) {
 #define PC_SKY_W 512
 #define PC_PLAYERS 0x800D4977u
 
-/* Present 4:3 (native) while a two-player race runs. */
-static int two_player_native(void) {
+static int two_players(void) {
     return ((psx_mod_read_word(PC_PLAYERS & ~3u) >> ((PC_PLAYERS & 3u) * 8)) & 0xFFu) == 2u;
+}
+
+/* Two-player split line. The two views are a top/bottom split of one ordering table (the race frame end, 0x80025F28
+ * on): the bottom view's draw environment sits in entry 2n-1, where DrawOTag starts, and the top view's in entry
+ * n-1, so entries 2n-2..n draw clipped to the bottom view (rows 120-239, offset y 120) and n-2..0 to the top view
+ * (rows 0-119). n = s16 0x800D4704, the buffer s16 0x800D4706, the table 0x800CC694 + buffer * 0x4070.
+ * The black line between the views (rows 119 and 120) is not a drawn bar: the near road polygons stop there, so in
+ * a wide view the side margins showed the scene through it. At the race's DrawOTag a black 512x1 flat quad goes into
+ * entry 0 (top view, row 119) and one into entry n (bottom view, its row 0 = screen row 120), each tagged as a
+ * reveal-edge quad so the framework continues it across both side margins. Inside the 4:3 area those rows are
+ * already black. The packets live above 6 MB in the 8 MB RAM mode (unused by the game); without it two-player
+ * stays 4:3. */
+#define PC_OT_LEN 0x800D4704u
+#define PC_OT_BUF 0x800D4706u
+#define PC_OT_BASE 0x800CC694u
+#define PC_OT_STRIDE 0x4070u
+#define PC_SPLIT_PKT 0x807FFF00u /* 2 buffers x 2 packets x 0x20 */
+int psx_ram_8mb_active(void); /* runtime (psx_memory.h) */
+static int s_wide_2p;         /* two-player races may go wide (PC_WS_2P=0 keeps them 4:3) */
+static uint64_t s_split_lines;
+static uint32_t ot_add(uint32_t entry, uint32_t pkt, int y) {
+    psx_mod_write_word(pkt + 4u, 0x28000000u); /* flat quad, black, opaque */
+    psx_mod_write_word(pkt + 8u, (uint32_t)y << 16);
+    psx_mod_write_word(pkt + 12u, ((uint32_t)y << 16) | 512u);
+    psx_mod_write_word(pkt + 16u, (uint32_t)(y + 1) << 16);
+    psx_mod_write_word(pkt + 20u, ((uint32_t)(y + 1) << 16) | 512u);
+    const uint32_t e = psx_mod_read_word(entry);
+    psx_mod_write_word(pkt, (5u << 24) | (e & 0x00FFFFFFu));
+    psx_mod_write_word(entry, (e & 0xFF000000u) | (pkt & 0x00FFFFFFu));
+    return pkt;
+}
+/* 0x80049664 DrawOTag's entry (addu s0,a0,zr), a0 = the list head: before the queue call at 0x800496AC, where
+ * pc_scene walks the list for Smooth Motion, so the in-between frames get the split line too (hooked at the queue
+ * call, the walk ran first and missed it: the margins showed the views through the line between real frames). */
+static void split_line(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!s_wide_2p || !two_players() || !psx_ram_8mb_active()) return;
+    const uint32_t n = psx_mod_read_half(PC_OT_LEN), buf = psx_mod_read_half(PC_OT_BUF) & 1u;
+    const uint32_t ot = PC_OT_BASE + buf * PC_OT_STRIDE;
+    if (!n || cpu->gpr[REG_A0] != ot + (2u * n - 1u) * 4u) return; /* only the race's two-view list */
+    const uint32_t pkt = PC_SPLIT_PKT + buf * 0x40u;
+    psx_mod_tag_reveal_edge_quad(ot_add(ot, pkt, 119), PSX_MOD_REVEAL_EDGE_LEFT | PSX_MOD_REVEAL_EDGE_RIGHT);
+    psx_mod_tag_reveal_edge_quad(ot_add(ot + n * 4u, pkt + 0x20u, 0),
+                                 PSX_MOD_REVEAL_EDGE_LEFT | PSX_MOD_REVEAL_EDGE_RIGHT);
+    s_split_lines++;
+}
+/* Present 4:3 (native) while a two-player race runs, unless it can go wide. The 8 MB mode is checked here, per frame:
+ * its package activates after this one. */
+static int two_player_native(void) {
+    return two_players() && !(s_wide_2p && psx_ram_8mb_active());
 }
 static uint64_t s_sky_tags;
 typedef struct { uint32_t orig[4], ours[4]; int valid; } SkyEnt; /* xy words of one sky packet */
@@ -170,13 +222,16 @@ static void hills_end(struct CPUState* cpu, uint32_t a) {
 static int command(const char* args, char* reply, int cap) {
     (void)args;
     return snprintf(reply, (size_t)cap,
-                    "{\"margin\":%d,\"sky_widened\":%llu,\"hill_found\":[%llu,%llu],\"hill_missed\":[%llu,%llu]}",
-                    (int)psx_mod_widescreen_x_margin(), (unsigned long long)s_sky_tags,
+                    "{\"margin\":%d,\"wide_2p\":%d,\"split_lines\":%llu,\"sky_widened\":%llu,"
+                    "\"hill_found\":[%llu,%llu],\"hill_missed\":[%llu,%llu]}",
+                    (int)psx_mod_widescreen_x_margin(), s_wide_2p && psx_ram_8mb_active(), (unsigned long long)s_split_lines,
+                    (unsigned long long)s_sky_tags,
                     (unsigned long long)s_hill_found[0], (unsigned long long)s_hill_found[1],
                     (unsigned long long)s_hill_missed[0], (unsigned long long)s_hill_missed[1]);
 }
 
 static void widescreen_activate(void) {
+    s_wide_2p = 0;
     const char* aspect = getenv("PC_WIDESCREEN");
     unsigned num = 0, den = 0;
     int adaptive = 0;
@@ -201,7 +256,12 @@ static void widescreen_activate(void) {
     if ((uint64_t)num * 3u == (uint64_t)den * 4u) return; /* 4:3 is the original view */
     if ((uint64_t)num * 9u > (uint64_t)den * 21u) { num = 21u; den = 9u; }
     if (!psx_mod_set_fixed_display_aspect(num, den)) return;
-    gpu_ws_set_native_scene_predicate(two_player_native);
+    {
+        /* Two-player races go wide too when the split line can be drawn (8 MB RAM mode); PC_WS_2P=0 keeps them 4:3. */
+        const char* w2 = getenv("PC_WS_2P");
+        s_wide_2p = !(w2 && strcmp(w2, "0") == 0);
+        gpu_ws_set_native_scene_predicate(two_player_native);
+    }
     /* The PS1 clamps projected screen x to -1024..1023, so close scenery past a wide edge can fold onto the clamp and
      * draw thin streaks; recover the true x from the PGXP transport (host triangles only; PC_WS_PROJ=0 turns it off). */
     {
@@ -220,4 +280,5 @@ PSX_MOD_CONSTRUCTOR(pc_register_widescreen) {
     (void)psx_mod_register_instruction_plugin(ID, 0x80035BBCu, 0x02002021u, sky_quad);    /* addu a0,s0,zr */
     (void)psx_mod_register_instruction_plugin(ID, 0x80035C6Cu, 0x0C012139u, sky_quad_2p); /* jal AddPrim */
     (void)psx_mod_register_instruction_plugin(ID, 0x8003590Cu, 0x8FBF003Cu, hills_end);   /* lw ra,0x3C(sp) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80049664u, 0x00808021u, split_line);  /* DrawOTag: addu s0,a0,zr */
 }

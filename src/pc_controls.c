@@ -19,7 +19,13 @@
  *   - pedals: the right trigger (or Cross, or the right stick up) is the throttle, the left trigger (or Square, or the
  *     right stick down) the brake, each written as the right stick's Y the game reads (brake wins when both are
  *     pressed: one axis carries both pedals);
- *   - every button passes through unchanged (gears on L1/R1/R2, menus on the D-pad and Cross).
+ *   - the triggers are pedals only: the default controller map also sends them as L2 (left) and R2 (right), and
+ *     L2 is the game's camera button (bumper -> cockpit -> chase near -> chase far), so braking cycled the camera.
+ *     While a trigger is pressed its L2 / R2 bit is dropped. R2 is also gear down, which L1 still does;
+ *   - the right stick click (R3, unused by the game in a race) changes the camera instead: it is sent as L2;
+ *   - every other button passes through unchanged (gears on L1/R1, menus on the D-pad and Cross).
+ * Observed 2026-12-17 (headless, Stuttgart, host layer): LT 255 with the L2 bit cycled the camera on every press;
+ * LT 255 without it kept the view.
  * A keyboard (no gamepad) keeps the game's own digital layout. "Original" registers nothing: the faithful path.
  * PC_CONTROLS=0/1 overrides the launcher for a test run. Debug: mod_cmd pc_controls.
  * Addresses: SCUS-94187 CAR.EXE; scratchpad.md "Phase 1 step 6" and "Feature 5" (local). */
@@ -38,9 +44,13 @@
 #define PAD_RIGHT 0x0020u
 #define PAD_CROSS 0x4000u
 #define PAD_SQUARE 0x8000u
+#define PAD_L2 0x0100u
+#define PAD_R2 0x0200u
+#define PAD_R3 0x0004u
 
 #define STICK_DEAD 10 /* of 128: the left stick's dead zone around centre */
 #define PEDAL_DEAD 24 /* of 255: a trigger or the right stick must pass this before it counts */
+#define TRIGGER_HELD 8 /* of 255: a trigger past this is a pedal, and its L2 / R2 bit is dropped */
 
 static int s_modern = 1;
 static uint64_t s_frames, s_presented;
@@ -62,7 +72,12 @@ static uint32_t pedal(uint32_t v) { /* 0..255 with a dead zone, rescaled to full
 static int transform(const PSXModPadFrame* in, PSXModPadOutput* out) {
     s_frames++;
     if (!(in->host_flags & PSX_MOD_PAD_HOST_GAMEPAD)) return 0; /* keyboard: the game's digital layout */
-    const uint32_t b = in->buttons & 0xFFFFu;
+    uint32_t b = in->buttons & 0xFFFFu;
+    /* Triggers are pedals: drop the L2 / R2 bit the controller map sends with them (L2 is the camera button). */
+    if ((in->host_flags & PSX_MOD_PAD_HOST_LT) && in->host_lt > TRIGGER_HELD) b |= PAD_L2;
+    if ((in->host_flags & PSX_MOD_PAD_HOST_RT) && in->host_rt > TRIGGER_HELD) b |= PAD_R2;
+    /* The camera moves to the right stick click. */
+    if (!(b & PAD_R3)) b = (b | PAD_R3) & ~PAD_L2;
     /* Steering: left stick, or the D-pad at full lock. */
     uint32_t lx = steer_axis(in->lx);
     if (!(b & PAD_LEFT)) lx = 0;

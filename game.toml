@@ -37,27 +37,37 @@ strict = true
 # pc.enhancement.smooth-motion (src/pc_scene.c): libgpu's queue calls in DrawOTagEnv (the race list; seals the frame)
 # and DrawOTag (first line), then the race renderers' entries and every swc2 SXY store
 # (analysis/phase3/smooth/sites.json, local).
-mod_instruction_sites = ["0x80049830", "0x800496AC", "0x8001FFC8", "0x80020134", "0x80020138", "0x8002013C",
+mod_instruction_sites = ["0x800496AC", "0x80049830", "0x8001FFC8", "0x80020134", "0x80020138", "0x8002013C",
                          "0x800202F0", "0x800202F4", "0x800202F8", "0x8002031C", "0x80020420", "0x80020528",
                          "0x8002052C", "0x80020530", "0x800206B4", "0x800206B8", "0x800206BC", "0x800206F8",
                          "0x800208E8", "0x800208EC", "0x800208F0", "0x80020A58", "0x80020A5C", "0x80020A60",
-                         "0x80020A98", "0x80020B54", "0x80020E68", "0x800211F4", "0x80022AC4", "0x80022AC8",
-                         "0x80022ACC", "0x80022F3C", "0x80022F40", "0x80022F44", "0x8002306C", "0x800235B4",
-                         "0x80023944", "0x80023D34", "0x80023E9C", "0x80023F6C", "0x80024054", "0x8002413C",
-                         "0x800242E4", "0x8002444C", "0x80024450", "0x80024454", "0x800245F0", "0x800245F4",
-                         "0x800245F8", "0x80024630", "0x800247D8", "0x800247DC", "0x800247E0", "0x80024990",
-                         "0x800249E0", "0x800249E4", "0x800249E8", "0x80024B68", "0x80024C38", "0x80024D20",
-                         "0x80024E08", "0x800282B0", "0x80028E38", "0x80028E3C", "0x80028E40", "0x80029494",
-                         "0x80029C88", "0x80029C8C", "0x80029C90", "0x80029CD0", "0x8003526C", "0x8003538C",
+                         "0x80020A98", "0x80020B54", "0x80020C88", "0x80020C8C", "0x80020C90", "0x80020E28",
+                         "0x80020E2C", "0x80020E30", "0x80020E68", "0x80021008", "0x8002100C", "0x80021010",
+                         "0x800211B0", "0x800211B4", "0x800211B8", "0x800211F4", "0x80021CF8", "0x80021E2C",
+                         "0x80021FDC", "0x80022AC4", "0x80022AC8", "0x80022ACC", "0x80022F3C", "0x80022F40",
+                         "0x80022F44", "0x8002306C", "0x800235B4", "0x8002373C", "0x80023740", "0x80023744",
+                         "0x80023904", "0x80023908", "0x8002390C", "0x80023944", "0x80023B10", "0x80023B14",
+                         "0x80023B18", "0x80023CE8", "0x80023CEC", "0x80023CF0", "0x80023D34", "0x80023E9C",
+                         "0x80023F6C", "0x80024054", "0x8002413C", "0x800242E4", "0x8002444C", "0x80024450",
+                         "0x80024454", "0x800245F0", "0x800245F4", "0x800245F8", "0x80024630", "0x800247D8",
+                         "0x800247DC", "0x800247E0", "0x80024990", "0x800249E0", "0x800249E4", "0x800249E8",
+                         "0x80024B68", "0x80024C38", "0x80024D20", "0x80024E08", "0x80026D3C", "0x80026DC8",
+                         "0x80026DD8", "0x80026DE0", "0x80027A60", "0x80027A8C", "0x80027B50", "0x80027B5C",
+                         "0x800282B0", "0x80028464", "0x80028468", "0x8002846C", "0x80028634", "0x80028638",
+                         "0x8002863C", "0x800286DC", "0x80028920", "0x80028924", "0x80028928", "0x80028B18",
+                         "0x80028B1C", "0x80028B20", "0x80028BC4", "0x80028C90", "0x80028E38", "0x80028E3C",
+                         "0x80028E40", "0x80028EE8", "0x80029004", "0x80029174", "0x80029178", "0x8002917C",
+                         "0x80029454", "0x80029458", "0x8002945C", "0x80029494", "0x800295B0", "0x80029C88",
+                         "0x80029C8C", "0x80029C90", "0x80029CD0", "0x8002BDA8", "0x8003526C", "0x8003538C",
                          "0x80035390", "0x80035394", "0x800353CC", "0x80035620", "0x80035624", "0x80035628",
-                         "0x80035660", "0x80036E5C", "0x80036FC8", "0x80036FCC", "0x80036FD0", "0x80037008",
-                         "0x8003858C", "0x80038EF4", "0x80038EF8", "0x80038EFC", "0x800393EC", "0x80039818",
-                         "0x8003981C", "0x80039820",
-                         # pc.enhancement.detail (src/pc_detail.c): draw walk length and loop test, unpack walk length, car distance cuts, car model slots.
-                         "0x80021CF8", "0x80021E2C", "0x80021FDC", "0x8002BDA8", "0x80027B50", "0x80027B5C",
-                         "0x80026D3C", "0x80026DC8", "0x80026DD8", "0x80026DE0", "0x80027A60", "0x80027A8C",
-                         # pc.enhancement.widescreen (src/pc_widescreen.c): sky gradient (one and two players), hill line.
-                         "0x80035BBC", "0x80035C6C", "0x8003590C"]
+                         "0x80035660", "0x8003590C", "0x80035BBC", "0x80035C6C", "0x80036E5C", "0x80036FC8",
+                         "0x80036FCC", "0x80036FD0", "0x80037008", "0x8003858C", "0x80038EF4", "0x80038EF8",
+                         "0x80038EFC", "0x8003904C", "0x80039050", "0x80039054", "0x800390C8", "0x800390CC",
+                         "0x800390D0", "0x80039130", "0x80039244", "0x80039248", "0x8003924C", "0x8003929C",
+                         "0x800393EC", "0x80039818", "0x8003981C", "0x80039820", "0x8003CBE4", "0x8003CD68",
+                         "0x8003CD6C", "0x8003CD70", "0x8003CF28", "0x8003CF2C", "0x8003CF30", "0x8003CFA4",
+                         "0x8003D1BC", "0x8003D1C0", "0x8003D1C4", "0x8003D384", "0x8003D388", "0x8003D38C",
+                         "0x8003D440"]
 
 [runtime]
 window_title = "PorscheChallenge Recompiled"
@@ -67,6 +77,18 @@ overlay_cache = true
 [video]
 renderer = "opengl"
 aspect_ratio = "4:3"
+# Sub-pixel geometry (PGXP) and perspective-correct textures, as in the Syphon Filter ports: track and scenery stop
+# wobbling and textures stop swimming. Needs the PGXP build flavour (CMakeLists.txt).
+geometry_correction = true
+perspective_texturing = true
+# Measured 2026-12-16 (600 vblanks driving, 16:9, four tracks): precise / mixed (crack-prone) triangles 1.7-2.2% /
+# 55-56% on the default build with correction on, 99.6-99.8% / 0 on the PGXP flavour. Guest RAM identical with
+# correction on and off (halted at frame 1900, 60 fps on). The flavour changes the savestate layout: older saves
+# are refused.
+# The PGXP depth buffer sorts the scene by real depth, as in the Syphon Filter ports. The race already draws in a
+# good order: at a halted frame on each track, depth on vs off differs in 0-0.15% of the picture (a figure behind a
+# fence on Stuttgart). The sky, hills and HUD are unaffected. PSX_PGXP_DEPTH=0 turns it off.
+pgxp_depth_buffer = true
 # Smooth Motion (pc.enhancement.smooth-motion) presents at every vblank: vsync off, the runtime's wall-clock pacer
 # keeps the 60 Hz cadence (as in the Syphon Filter ports, where vsync on made the governor skip most in-betweens).
 # PSX_VSYNC=1 restores vsync for one run.

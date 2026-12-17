@@ -13,8 +13,8 @@
  *   0x80049830  DrawOTagEnv's queue call (jalr), a1 = the list head (the DR_ENV packet, then the race OT): walked,
  *               then the frame is sealed (the race sends one such list per frame, from its frame end 0x800259EC).
  *   0x800496AC  DrawOTag's queue call, a1 = the list head (debug text list 0x8005FFD8, menus): walked only.
- *   Every swc2 SXY0..2 store of the race renderers (track, cars, objects, weather; 80 sites, PC_SITES below), and the
- *   entries of the renderers that take a mesh or model record (the drawing call's instance).
+ *   Every swc2 SXY0..2 store of the race renderers (track, cars, objects, weather; 150 stores, PC_SITES below), and
+ *   the entries of the renderers that take a mesh or model record (the drawing call's instance).
  *
  * Correspondence between two frames never comes from screen position or draw order: each vertex is tagged where its
  * screen position is stored (instance, local coordinates), the tag is bound to the packet word, and two frames'
@@ -227,8 +227,8 @@ static uint32_t s_inst;
 static struct { uint64_t rtpt, rtps, entries, bad, mismatch, hud, sat; } s_pcs;
 /* Static level geometry (the track's renderers and the segment props of 0x800BC20C): its view position moves with
  * the camera only, which lets the in-between fit the camera motion and carry ground the newer frame no longer draws
- * (underlay). Cars, objects and weather move on their own. Renderers without an entry hook (the near-plane clipper,
- * the car parts) inherit the caller's. */
+ * (underlay). Cars, objects and weather move on their own. Renderers without an entry hook (the near-plane clipper)
+ * inherit the caller's. */
 static uint8_t s_inst_world;
 static int pc_world_entry(uint32_t a) {
     switch (a) {
@@ -241,12 +241,73 @@ static void inst_set(uint32_t v, uint32_t a) {
     s_inst_world = (uint8_t)pc_world_entry(a);
     s_pcs.entries++;
 }
-static void entry_a2(struct CPUState* cpu, uint32_t a) { if (on()) inst_set(cpu->gpr[6], a); }
-static void entry_a3(struct CPUState* cpu, uint32_t a) { if (on()) inst_set(cpu->gpr[7], a); }
+static void car_depth_flush(void);
+static void entry_a2(struct CPUState* cpu, uint32_t a) { car_depth_flush(); if (on()) inst_set(cpu->gpr[6], a); }
+static void entry_a3(struct CPUState* cpu, uint32_t a) { car_depth_flush(); if (on()) inst_set(cpu->gpr[7], a); }
 static void entry_stack5(struct CPUState* cpu, uint32_t a) {
+    car_depth_flush();
     if (on()) inst_set(psx_mod_read_word(cpu->gpr[29] + 0x10), a);
 }
-static void entry_fn(struct CPUState* cpu, uint32_t a) { (void)cpu; if (on()) inst_set(0, a); }
+static void entry_fn(struct CPUState* cpu, uint32_t a) { (void)cpu; car_depth_flush(); if (on()) inst_set(0, a); }
+/* Cars and characters. The model pointer alone does not name what is drawn: the car draw (0x80027Bxx..0x800281DC)
+ * draws every car through the same few call sites, its four wheels through one call in a loop (0x800280C0, s0 counts
+ * the wheels 1-4; s3, the wheel model's slot, keyed no wheel: wheels vanished from every in-between), and its parts
+ * (0x80028C90, 0x80029004, 0x800295B0) have no record of their own; the
+ * jointed characters (drivers and roadside people, 0x8003CBE4 from 0x8003E088) draw part by part with shared part
+ * models. Tagged by model or by the caller's instance, the same local corner of two wheels, two parts or two drivers
+ * got one key, and the in-between paired the wrong vertices (the interior and drivers swam inside the body, far cars
+ * broke up). The instance is the drawn thing instead: the car (s4, the car record, at every call), the call site
+ * (ra) and, in the wheel loop, the wheel (s0); a character is its index (s1 = index * 36) and the part's call site.
+ * A wheel turns up to about half a turn in one game frame (countdown close-up: old corners x 118 164 78, new 115 53
+ * 135): a straight line between the two pictures of the rim passes through the hub, and the rim shrank into slivers
+ * in every in-between (a faint, flickering wheel at 60 fps). Keyed by the frame (s_gen) instead, the unpaired wheel
+ * followed the screen's motion field, which in the chase view is the ground's, not the car's: the rear tyres slid
+ * under the body and vanished from the in-betweens (recording 2026-12-16 15-40). So a wheel pairs across frames,
+ * every draw call of a car is noted with its car (car_note), and the in-between carries the newer wheel with the
+ * car's body (pc_wheel_place): the body's rigid motion between the frames (spin_fit's R, t, from the car's draw call
+ * with the most paired corners) takes it back to the older frame, and it is placed alpha of the way from there: the
+ * newer turn, at the car's in-between place. The wheel's own centre is no guide: it turns with the wheel (25 of 30
+ * corners paired: the centre of those moved 12-14 px a frame in the chase view, the body about 2). A character part keys its model (a3) too: a
+ * part whose model changed is not paired with the old one. */
+#define WHEEL_CAP 256u
+/* Tri.grp of the cars' draw calls (set once each, never cleared), with the car and whether it draws a wheel */
+static uint32_t s_wheel_grp[WHEEL_CAP];
+static uint8_t s_wheel_car[WHEEL_CAP], s_wheel_is[WHEEL_CAP];
+static void car_note(uint32_t grp, uint32_t car, int wheel) {
+    for (uint32_t i = 0; i < WHEEL_CAP; i++) {
+        if (s_wheel_grp[i] == grp) return;
+        if (!s_wheel_grp[i]) {
+            s_wheel_car[i] = (uint8_t)car;
+            s_wheel_is[i] = (uint8_t)wheel;
+            s_wheel_grp[i] = grp;
+            return;
+        }
+    }
+}
+static int car_slot(uint32_t grp) {
+    for (uint32_t i = 0; i < WHEEL_CAP && s_wheel_grp[i]; i++)
+        if (s_wheel_grp[i] == grp) return (int)i;
+    return -1;
+}
+static int is_wheel(uint32_t grp) {
+    const int i = car_slot(grp);
+    return i >= 0 && s_wheel_is[i];
+}
+static int s_wheel_on = 1; /* debug: mod_cmd pc_scene wheel0 / wheel1 */
+static uint64_t s_wheels; /* wheel corners placed by pc_wheel_place (debug: wheel) */
+static void entry_car(struct CPUState* cpu, uint32_t a) {
+    car_depth_flush();
+    if (!on()) return;
+    const uint32_t ra = cpu->gpr[31];
+    const int wheel = ra == 0x800280C8u;
+    inst_set(cpu->gpr[20] ^ (ra * 0x9E3779B1u) ^ (wheel ? cpu->gpr[16] * 0x85EBCA77u : 0u), a);
+    const uint32_t car = (cpu->gpr[20] - 0x800CB088u) / 0x138u;
+    if (car < 8u) car_note((uint32_t)(mix(0x50C0u, s_inst) >> 32) | 1u, car, wheel); /* sxy_store's grp */
+}
+static void entry_char(struct CPUState* cpu, uint32_t a) {
+    car_depth_flush();
+    if (on()) inst_set((cpu->gpr[17] * 0xC2B2AE3Du) ^ (cpu->gpr[31] * 0x9E3779B1u) ^ (cpu->gpr[7] * 0x27D4EB2Fu), a);
+}
 static void bind_word(uint32_t addr, uint32_t word, const SrcV* v);
 /* The vertex's homogeneous projection. Without PGXP geometry correction the runtime keeps none, so it is rebuilt
  * exactly as the GTE computed it: view space = R V + T (the rotation, translation and the vertex's local coordinates
@@ -306,7 +367,11 @@ static void sxy_store(struct CPUState* cpu, uint32_t a, int rtps) {
     const uint32_t addr = cpu->gpr[rs] + (uint32_t)(int32_t)(int16_t)(w & 0xFFFFu);
     /* The HUD's rings and needle go through the GTE too: no tag, drawn as the newer frame has it (PC_HUD_LO). */
     if (addr >= 0x800AD000u && addr < 0x800B2000u) { s_pcs.hud++; return; }
-    const uint64_t base = mix(0x50C0u, s_inst);
+    uint64_t base = mix(0x50C0u, s_inst);
+    /* The object renderer 0x8003858C draws every roadside object in its own loop (one entry for all of them): the
+     * object is its record s1 (0x800B280C table) and its sprite index s5, at every store; without them identical
+     * objects (posts, cones, people) shared keys and paired across. */
+    if (a >= 0x8003858Cu && a < 0x800393ECu) base = mix(base, cpu->gpr[17] ^ (cpu->gpr[21] * 0x9E3779B1u));
     SrcV v = pc_vertex(cpu, k, rtps ? 0 : k, vkey(cpu, base, rtps ? 0 : k));
     v.grp = (uint32_t)(base >> 32) | 1u;
     v.src = SRC_WORLD;
@@ -317,8 +382,31 @@ static void sxy_store(struct CPUState* cpu, uint32_t a, int rtps) {
     bind_word(addr, word, &v);
     if (rtps) s_pcs.rtps++; else s_pcs.rtpt++;
 }
-static void sxy_rtpt(struct CPUState* cpu, uint32_t a) { if (on()) sxy_store(cpu, a, 0); }
-static void sxy_rtps(struct CPUState* cpu, uint32_t a) { if (on()) sxy_store(cpu, a, 1); }
+/* Close-up car sorting (pc_detail.c, pc_detail_car_depth): the vertex stores of the car renderers (0x800282B0,
+ * 0x80028C90, 0x80029004, 0x800295B0) and the driver renderer (0x8003CBE4) are marked for the selective depth test.
+ * The hook runs before its store, and a mark needs the stored word, so each store's address waits for the next hook
+ * (the next store, a renderer entry or the list's DrawOTag) and is marked then. Independent of Smooth Motion. */
+int pc_detail_car_depth(void);
+static uint32_t s_dpend;
+static uint64_t s_dmarked;
+static void car_depth_flush(void) {
+    if (s_dpend) { psx_mod_pgxp_mark_depth(s_dpend); s_dmarked++; s_dpend = 0; }
+}
+static void car_depth_note(const struct CPUState* cpu, uint32_t a) {
+    car_depth_flush();
+    if (!((a >= 0x800282B0u && a < 0x80029D00u) || (a >= 0x8003CBE4u && a < 0x8003D450u)) || !pc_detail_car_depth())
+        return;
+    const uint32_t w = psx_mod_read_word(a), rt = (w >> 16) & 31;
+    if ((w >> 26) != 0x3A || rt < 12 || rt > 14) return;
+    /* Only near the camera: farther faces are in the scene's depth buffer already, and each marked face costs the
+     * renderer a depth pass (USA, 60 fps: 32 in-betweens skipped for time when every car face was marked, 0 without).
+     * Marked up to twice the cutoff, so a face across it is marked whole. SXYn after an RTPT is SZ1+n; an RTPS
+     * stores SXY2 with SZ3. */
+    if ((cpu->gte_data[17 + (rt - 12)] & 0xFFFFu) >= 2048u) return;
+    s_dpend = cpu->gpr[(w >> 21) & 31] + (uint32_t)(int32_t)(int16_t)(w & 0xFFFFu);
+}
+static void sxy_rtpt(struct CPUState* cpu, uint32_t a) { car_depth_note(cpu, a); if (on()) sxy_store(cpu, a, 0); }
+static void sxy_rtps(struct CPUState* cpu, uint32_t a) { car_depth_note(cpu, a); if (on()) sxy_store(cpu, a, 1); }
 
 /* Subdivided near polygons. The world renderer splits a large textured polygon near the camera into sub-quads in a
  * deferred pass (SF2: 0x8001F7C4 2x2, triangles 0x80020E44; called at 0x8001F770 / 0x8001F7A0 with a0 = the source
@@ -1391,6 +1479,7 @@ static int post_list(uint32_t n0) {
 }
 static void ot_dma(struct CPUState* cpu, uint32_t a) {
     (void)a;
+    car_depth_flush();
     if (!on() || !s_rec || !s_walk_on) return;
     ev('D', cpu->gpr[5], (uint32_t)s_seq);
     if (!s_fill) s_fill = rec_begin();
@@ -1683,6 +1772,7 @@ static int s_k, s_hold = 2, s_hold_count;
 static struct {
     uint64_t calls, repeated, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, screen2d, wrong_area, area_slide, area_slide_drawn, slide_bands, unsupported, render_failed, cut;
     uint64_t post_busy; /* SF1: in-betweens not drawn because a record was being appended to (post_list) */
+    uint64_t sat_skip, big_drop; /* skipped packets drawn because saturated; kept packets whose in-between was too big */
     uint64_t handoff_cuts;
     uint64_t verts, verts_lerped;
     uint64_t build_ns, gpu_ns, max_ns;
@@ -1834,7 +1924,7 @@ static char s_dump_path[512];
 static double s_alpha_override = -1; /* debug: mod_cmd pc_scene "alpha A" (negative = off) */
 static int s_dump_left, s_dump_n;
 static int s_big_sprites; /* debug: "sprites" lists semi-transparent rectangles instead of big triangles */
-static struct { int n, total, moved; char e[12][320]; } s_hit;
+static struct { int n, total, moved; char e[12][480]; } s_hit;
 static float s_old_xyz[3][3], s_new_xyz[3][3]; /* debug: the probe's per-vertex homogeneous old/new positions */
 static int covers(const float* xs, const float* ys, float px, float py) {
     float sgn[3];
@@ -1862,8 +1952,8 @@ static void note_probe(const Tri* t, const PsxPresentationTriangle* o, const cha
     if (!now) s_hit.moved++;
     s_hit.total++;
     if (s_hit.n >= 12) return;
-    snprintf(s_hit.e[s_hit.n++], 320, "%s%c%c%c b%d t%d nz%.0f g%d f%d s%d w[%d,%d %d,%d %d,%d] [%.0f,%.0f %.0f,%.0f %.0f,%.0f] old z %.0f %.0f %.0f "
-             "x/z %.0f %.0f %.0f new z %.0f %.0f %.0f x/z %.0f %.0f %.0f clip %d,%d,%d,%d k%d hud%d a%08X", now ? "" : "MOVED ", how[0], how[1], how[2],
+    snprintf(s_hit.e[s_hit.n++], 480, "%s%c%c%c b%d t%d nz%.0f g%d f%d s%d w[%d,%d %d,%d %d,%d] [%.0f,%.0f %.0f,%.0f %.0f,%.0f] old z %.0f %.0f %.0f "
+             "x/z %.0f %.0f %.0f new z %.0f %.0f %.0f x/z %.0f %.0f %.0f clip %d,%d,%d,%d k%d hud%d a%08X uv %.1f,%.1f %.1f,%.1f %.1f,%.1f rz %.4f %.4f %.4f fl%u w%u,%u", now ? "" : "MOVED ", how[0], how[1], how[2],
              t->band, t->textured, (double)t->near_z, t->gpu_clip, t->far, t->skip, t->sx[0], t->sy[0], t->sx[1], t->sy[1],
              t->sx[2], t->sy[2], o->vertices[0].x, o->vertices[0].y - oy, o->vertices[1].x,
              o->vertices[1].y - oy, o->vertices[2].x, o->vertices[2].y - oy,
@@ -1871,7 +1961,10 @@ static void note_probe(const Tri* t, const PsxPresentationTriangle* o, const cha
              s_old_xyz[0][0] / s_old_xyz[0][2], s_old_xyz[1][0] / s_old_xyz[1][2], s_old_xyz[2][0] / s_old_xyz[2][2],
              s_new_xyz[0][2], s_new_xyz[1][2], s_new_xyz[2][2],
              s_new_xyz[0][0] / s_new_xyz[0][2], s_new_xyz[1][0] / s_new_xyz[1][2], s_new_xyz[2][0] / s_new_xyz[2][2],
-             t->m.clip[0], t->m.clip[1], t->m.clip[2], t->m.clip[3], t->kind, t->hud, t->addr);
+             t->m.clip[0], t->m.clip[1], t->m.clip[2], t->m.clip[3], t->kind, t->hud, t->addr,
+             o->vertices[0].uv[0], o->vertices[0].uv[1], o->vertices[1].uv[0], o->vertices[1].uv[1], o->vertices[2].uv[0],
+             o->vertices[2].uv[1], o->vertices[0].reciprocal_z, o->vertices[1].reciprocal_z, o->vertices[2].reciprocal_z,
+             o->flags, (unsigned)t->u[0], (unsigned)t->v[0]);
 }
 
 static void probe_raw(const Tri* t, const char* how, int ox, int y) { /* debug: a skipped triangle at its words */
@@ -1889,50 +1982,70 @@ static void probe_raw(const Tri* t, const char* how, int ox, int y) { /* debug: 
  * cannot place -- the hardware shows what that buffer held two frames before, and nobody sees a hole. The
  * in-between starts from a cleared target, so the same hole showed as a black wedge for one vblank. It starts
  * instead from the older frame's finished image (the newer record's VRAM snapshot, taken after the older frame was
- * drawn), as stale as the hardware's and closer in time. Debug: mod_cmd pc_scene bd0 / bd1. */
+ * drawn), as stale as the hardware's and closer in time. Debug: mod_cmd pc_scene bd0 / bd1.
+ * Native-wide: the snapshot holds the 4:3 part only (VRAM), and the margins come from the wide surface, which no
+ * snapshot reaches. The old image fills the 4:3 columns and its edge columns are stretched over the margins. Without
+ * it, the car rolled on its roof at Stuttgart left a hole under the tilted sky quad (no polygon there in either game
+ * frame) that the game frames showed with their old pixels and every in-between showed black: a black wedge
+ * flickering at 30 Hz (2026-12-16, ring capture frames 685-691). */
 static int s_backdrop_on = 1;
 static struct { uint64_t frames, tris; } s_bd;
-static uint32_t pc_backdrop(const Rec* old, const Rec* nw, int ox, int y, int w, int h, int cx0, int cx1, uint32_t n) {
-    if (!s_backdrop_on || !nw->texture || (old->ax & 63) || n + 16 > MAX_TRIS) return n;
-    s_bd.frames++;
-    for (int bx = 0; bx < w; bx += 256) {
-        const int sx = old->ax + bx, bw = w - bx < 256 ? w - bx : 256;
-        for (int row = 0; row < h;) {
-            const int sy = old->ay + row, page_y = sy & ~255, v0 = sy - page_y;
-            const int bh = 256 - v0 < h - row ? 256 - v0 : h - row;
-            PsxPresentationMaterial m;
-            memset(&m, 0, sizeof m);
-            m.texture_version = nw->texture;
-            m.flags = PSX_PRESENTATION_TEXTURED | PSX_PRESENTATION_RAW_TEXTURE;
-            m.texpage = (uint16_t)(((sx >> 6) & 15) | (((page_y >> 8) & 1) << 4) | (2u << 7));
-            m.semi = -1;
-            m.clip[0] = (int16_t)cx0; m.clip[1] = (int16_t)y; m.clip[2] = (int16_t)cx1; m.clip[3] = (int16_t)(y + h - 1);
-            m.uv_limits[0] = 0; m.uv_limits[1] = (uint16_t)v0;
-            m.uv_limits[2] = (uint16_t)(bw - 1); m.uv_limits[3] = (uint16_t)(v0 + bh - 1);
-            const float X0 = (float)(ox + bx), Y0 = (float)(y + row), X1 = X0 + (float)bw, Y1 = Y0 + (float)bh;
-            const float U1 = (float)bw, V0 = (float)v0, V1 = (float)(v0 + bh);
-            const float q[4][4] = {{X0, Y0, 0, V0}, {X1, Y0, U1, V0}, {X0, Y1, 0, V1}, {X1, Y1, U1, V1}};
-            static const int idx[2][3] = {{0, 1, 2}, {1, 3, 2}};
-            for (int t = 0; t < 2; t++) {
-                PsxPresentationTriangle* o = &s_out_tri[n];
-                memset(o, 0, sizeof *o);
-                o->identity = (3ull << 32) | (uint64_t)n;
-                o->resource = n;
-                o->flags = PSX_PRESENTATION_AFFINE_UV;
-                for (int k = 0; k < 3; k++) {
-                    PsxPresentationDrawVertex* v = &o->vertices[k];
-                    const float* c = q[idx[t][k]];
-                    v->x = c[0]; v->y = c[1]; v->uv[0] = c[2]; v->uv[1] = c[3];
-                    v->reciprocal_z = 1.0;
-                    v->color[0] = v->color[1] = v->color[2] = 0.5f; v->color[3] = 1.0f;
-                }
-                s_out_fix[n] = 0;
-                s_out_mat[n] = m;
-                n++;
-                s_bd.tris++;
-            }
-            row += bh;
+/* One backdrop block: VRAM columns sx..sx+bw-1 (sx 64-aligned) at output columns X0..X1; bw == 0 samples column sx
+ * alone, stretched (the wide margins). */
+static uint32_t pc_backdrop_block(const Rec* nw, int sx, int bw, float X0, float X1, int sy, int row, int bh, int v0,
+                                  int y, int h, int cx0, int cx1, uint32_t n) {
+    const int page_x = sx & ~63, u0 = sx - page_x, page_y = (sy - v0) & ~255;
+    PsxPresentationMaterial m;
+    memset(&m, 0, sizeof m);
+    m.texture_version = nw->texture;
+    m.flags = PSX_PRESENTATION_TEXTURED | PSX_PRESENTATION_RAW_TEXTURE;
+    m.texpage = (uint16_t)(((page_x >> 6) & 15) | (((page_y >> 8) & 1) << 4) | (2u << 7));
+    m.semi = -1;
+    m.clip[0] = (int16_t)cx0; m.clip[1] = (int16_t)y; m.clip[2] = (int16_t)cx1; m.clip[3] = (int16_t)(y + h - 1);
+    m.uv_limits[0] = (uint16_t)u0; m.uv_limits[1] = (uint16_t)v0;
+    m.uv_limits[2] = (uint16_t)(u0 + (bw ? bw : 1) - 1); m.uv_limits[3] = (uint16_t)(v0 + bh - 1);
+    const float Y0 = (float)(y + row), Y1 = Y0 + (float)bh;
+    const float U0 = bw ? (float)u0 : (float)u0 + 0.5f, U1 = bw ? (float)(u0 + bw) : U0;
+    const float V0 = (float)v0, V1 = (float)(v0 + bh);
+    const float q[4][4] = {{X0, Y0, U0, V0}, {X1, Y0, U1, V0}, {X0, Y1, U0, V1}, {X1, Y1, U1, V1}};
+    static const int idx[2][3] = {{0, 1, 2}, {1, 3, 2}};
+    for (int t = 0; t < 2; t++) {
+        PsxPresentationTriangle* o = &s_out_tri[n];
+        memset(o, 0, sizeof *o);
+        o->identity = (3ull << 32) | (uint64_t)n;
+        o->resource = n;
+        o->flags = PSX_PRESENTATION_AFFINE_UV;
+        for (int k = 0; k < 3; k++) {
+            PsxPresentationDrawVertex* v = &o->vertices[k];
+            const float* c = q[idx[t][k]];
+            v->x = c[0]; v->y = c[1]; v->uv[0] = c[2]; v->uv[1] = c[3];
+            v->reciprocal_z = 1.0;
+            v->color[0] = v->color[1] = v->color[2] = 0.5f; v->color[3] = 1.0f;
         }
+        s_out_fix[n] = 0;
+        s_out_mat[n] = m;
+        n++;
+        s_bd.tris++;
+    }
+    return n;
+}
+static uint32_t pc_backdrop(const Rec* old, const Rec* nw, int ox, int y, int w, int h, int cx0, int cx1, uint32_t n) {
+    if (!s_backdrop_on || !nw->texture || (old->ax & 63) || w <= 0 || n + 24 > MAX_TRIS) return n;
+    s_bd.frames++;
+    for (int row = 0; row < h;) {
+        const int sy = old->ay + row, v0 = sy & 255;
+        const int bh = 256 - v0 < h - row ? 256 - v0 : h - row;
+        for (int bx = 0; bx < w; bx += 256) {
+            const int bw = w - bx < 256 ? w - bx : 256;
+            n = pc_backdrop_block(nw, old->ax + bx, bw, (float)(ox + bx), (float)(ox + bx + bw), sy, row, bh, v0,
+                                  y, h, cx0, cx1, n);
+        }
+        if (cx0 < ox) /* native-wide margins */
+            n = pc_backdrop_block(nw, old->ax, 0, (float)cx0, (float)ox, sy, row, bh, v0, y, h, cx0, cx1, n);
+        if (cx1 + 1 > ox + w)
+            n = pc_backdrop_block(nw, old->ax + w - 1, 0, (float)(ox + w), (float)(cx1 + 1), sy, row, bh, v0, y, h,
+                                  cx0, cx1, n);
+        row += bh;
     }
     return n;
 }
@@ -2037,6 +2150,28 @@ static const Tri* pc_sky_pair(const Rec* old, const Rec* nw, uint32_t i) {
     const Tri* t = &nw->tris[i];
     if (t->addr != PC_SKY0 && t->addr != PC_SKY1) return NULL;
     const uint32_t want = t->addr == PC_SKY0 ? PC_SKY1 : PC_SKY0;
+    uint32_t ord = 0;
+    for (uint32_t j = i; j-- > 0 && nw->tris[j].addr == t->addr;) ord++;
+    for (uint32_t j = 0; j < old->ntris; j++)
+        if (old->tris[j].addr == want)
+            return j + ord < old->ntris && old->tris[j + ord].addr == want ? &old->tris[j + ord] : NULL;
+    return NULL;
+}
+/* Porsche: each car's shadow, a semi-transparent black quad on the ground, lives in the car's record (0x800CB088 + car
+ * * 0x138; the car draw 0x800279A8, the shadow routine 0x800295B0): its packet at record + 0x10 in one buffer and
+ * record + 0x60 in the other (observed: 0x800CB098 area y 0, 0x800CB0E8 area y 240). Its corners are computed again
+ * each frame on the ground under the car, so their tags never match the older frame (TTT): the in-between drew the
+ * shadow at the newer frame's place while the car sat half way, and the shadow jumped ahead of the car at every
+ * in-between (2026-12-16 recording 15-40). Its partner is the other buffer's packet, the same half. */
+#define PC_CARREC 0x800CB088u
+#define PC_CARREC_SIZE 0x138u
+#define PC_CARREC_N 7u
+static const Tri* pc_shadow_pair(const Rec* old, const Rec* nw, uint32_t i) {
+    const Tri* t = &nw->tris[i];
+    if (t->addr < PC_CARREC || t->addr >= PC_CARREC + PC_CARREC_N * PC_CARREC_SIZE) return NULL;
+    const uint32_t off = (t->addr - PC_CARREC) % PC_CARREC_SIZE;
+    if (off < 0x10u || off >= 0xB0u) return NULL;
+    const uint32_t want = off < 0x60u ? t->addr + 0x50u : t->addr - 0x50u;
     uint32_t ord = 0;
     for (uint32_t j = i; j-- > 0 && nw->tris[j].addr == t->addr;) ord++;
     for (uint32_t j = 0; j < old->ntris; j++)
@@ -2369,6 +2504,61 @@ static void pc_cam_note(const double m[3][4]) {
     s_shift[k].tr = (float)sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
     s_rep_ang = acos(c) * 180.0 / 3.14159265358979;
 }
+/* Porsche: the countdown also cuts between two side-on close-ups of different cars (Stuttgart, race tick about 125:
+ * the blue car's to the white car's). The camera turns little across it and the track still fits one camera
+ * motion, so the rotation test misses it, and the in-between drew the white car stretched halfway from where the
+ * older frame had it, far off to the side (the front of the car "wobbled" at the race intro). A car's own corners
+ * move a few pixels a frame in every shot (orbit, chase, crash); across a cut they jump across the screen. The median
+ * jump of the cars' paired corners (screen px) above PC_CAR_JUMP, every car with 24 paired corners counted, is a
+ * cut. Debug: mod_cmd pc_scene carjump [N]. */
+#define PC_CAR_JUMP 60.0f
+static float s_car_jump_px = PC_CAR_JUMP, s_jump_buf[4096];
+static struct { uint32_t seq, n; float med; } s_jumps[64];
+static uint32_t s_njumps;
+static uint64_t s_car_cuts;
+static struct { uint32_t seq, n, car; float med; } s_cutlog[16];
+#define PC_RACE_PHASE 0x800CC2E8u /* s8: 1 countdown, 0 racing, -1 race over */
+static int car_jump_cut(const Rec* old, const Rec* nw) {
+    /* Countdown only: while racing, a car overtaking next to the bumper camera jumps as far in one frame (Alpine:
+     * 69-109 px, with no other car in view), and the camera does not cut there. */
+    if (s_car_jump_px <= 0) return 0;
+    if ((int8_t)((psx_mod_read_word(PC_RACE_PHASE & ~3u) >> ((PC_RACE_PHASE & 3u) * 8)) & 0xFFu) != 1) return 0;
+    /* Per car (s_wheel_car): a car passing close to the camera moves fast on its own while the rest hold still,
+     * so a cut needs every car with enough paired corners to jump; the smallest car median is the measure. */
+    float med = -1;
+    uint32_t total = 0, mcar = 9;
+    for (uint32_t car = 0; car < 8u; car++) {
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < nw->ntris && n < 4096u; i++) {
+            const Tri* t = &nw->tris[i];
+            if (!t->grp || t->world) continue;
+            const int slot = car_slot(t->grp);
+            if (slot < 0 || s_wheel_car[slot] != car) continue;
+            for (int k = 0; k < 3 && n < 4096u; k++) {
+                if (!t->tok[k] || t->p[k].z < 16.0f) continue;
+                const uint32_t hh = map_find(old, t->tok[k]);
+                if (hh == MAP_SIZE || old->key[hh] != t->tok[k] || old->amb[hh] == 1 || old->val[hh].z < 16.0f) continue;
+                const float dx = t->p[k].x / t->p[k].z - old->val[hh].x / old->val[hh].z;
+                const float dy = t->p[k].y / t->p[k].z - old->val[hh].y / old->val[hh].z;
+                s_jump_buf[n++] = sqrtf(dx * dx + dy * dy);
+            }
+        }
+        if (n < 24u) continue;
+        total += n;
+        qsort(s_jump_buf, n, sizeof s_jump_buf[0], cmp_float);
+        if (med < 0 || s_jump_buf[n / 2] < med) { med = s_jump_buf[n / 2]; mcar = car; }
+    }
+    const uint32_t n = total;
+    const uint32_t j = s_njumps++ & 63u;
+    s_jumps[j].seq = (uint32_t)atomic_load(&nw->seq);
+    s_jumps[j].n = n;
+    s_jumps[j].med = med;
+    if (med > s_car_jump_px) {
+        const uint32_t c = (uint32_t)(s_car_cuts & 15u);
+        s_cutlog[c].seq = s_jumps[j].seq; s_cutlog[c].n = n; s_cutlog[c].car = mcar; s_cutlog[c].med = med;
+    }
+    return med > s_car_jump_px;
+}
 static void rep_fit(const Rec* old, const Rec* nw) {
     const uint64_t os = atomic_load(&old->seq), ns = atomic_load(&nw->seq);
     if (s_rep.old_seq == os && s_rep.nw_seq == ns) return;
@@ -2572,10 +2762,40 @@ static Spin* spin_find(uint32_t grp, int add) {
     return NULL;
 }
 static const Spin* spin_group(uint32_t grp) {
-    const Spin* g = s_spin_on ? spin_find(grp, 0) : NULL;
+    const Spin* g = s_spin_on && !(s_wheel_on && is_wheel(grp)) ? spin_find(grp, 0) : NULL;
     return g && g->ok == 1 ? g : NULL;
 }
 static const Spin* spin_of(const Tri* t) { return spin_group(t->grp); }
+/* A wheel's in-between place (pc_wheel_place): the car's draw call with the most paired corners and a rigid fit
+ * (spin_fit's R, t: newer = R older + t in its view space) takes the newer corner back to the older frame; the
+ * corner goes alpha of the way from there to its newer place. 0: no wheel, or no fitted body (the wheel follows the
+ * frame as before). */
+static const Spin* pc_wheel_body(const Tri* t) {
+    if (!s_wheel_on || !t->grp) return NULL;
+    const int w = car_slot(t->grp);
+    if (w < 0 || !s_wheel_is[w]) return NULL;
+    const Spin* best = NULL;
+    for (uint32_t i = 0; i < WHEEL_CAP && s_wheel_grp[i]; i++) {
+        if (s_wheel_is[i] || s_wheel_car[i] != s_wheel_car[w]) continue;
+        const Spin* g = spin_find(s_wheel_grp[i], 0);
+        if (!g || !g->fx || !g->fy || g->n < SPIN_MIN_VERTS || g->n * 4 < g->nv * 3) continue;
+        if (g->r[0][0] + g->r[1][1] + g->r[2][2] < 2.5) continue; /* no fit, or turned by more than 41 degrees */
+        if (!best || g->n > best->n) best = g;
+    }
+    return best;
+}
+static void pc_wheel_place(const Spin* g, double alpha, P3* p) {
+    const double v[3] = {p->x / g->fx, p->y / g->fy, p->z};
+    const double d[3] = {v[0] - g->t[0], v[1] - g->t[1], v[2] - g->t[2]};
+    double m[3];
+    for (int r = 0; r < 3; r++) {
+        const double o = g->r[0][r] * d[0] + g->r[1][r] * d[1] + g->r[2][r] * d[2]; /* R^T (newer - t) */
+        m[r] = o + (v[r] - o) * alpha;
+    }
+    p->x = (float)(m[0] * g->fx);
+    p->y = (float)(m[1] * g->fy);
+    p->z = (float)m[2];
+}
 static int spin_near(const Tri* t) {
     const Spin* g = s_spin_hold || s_spin_rebuild ? spin_of(t) : NULL;
     return g && g->near;
@@ -4031,6 +4251,11 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         s_cam_cuts++;
         return 0;
     }
+    if (car_jump_cut(old, nw)) { /* a cut between two cars' close-ups: the game frame instead */
+        s_pv.cut++;
+        s_car_cuts++;
+        return 0;
+    }
     PH(2);
     otri_build(old);
     PH(3);
@@ -4061,7 +4286,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     s_dbg_geo[0] = x; s_dbg_geo[1] = y; s_dbg_geo[2] = w; s_dbg_geo[3] = h; s_dbg_geo[4] = wide_w; s_dbg_geo[5] = ox;
     const int ry0 = s_slide.on ? s_slide.top : y, ry1 = y + h - 1; /* the region's drawable rows */
     const int y_base = y;
-    if (wide_w <= 0) n = pc_backdrop(old, nw, ox, y, w, h, cx0, cx1, n);
+    n = pc_backdrop(old, nw, ox, y, w, h, cx0, cx1, n);
     for (uint32_t i = 0; i < nw->ntris && n < MAX_TRIS; i++) {
         const Tri* t = &nw->tris[i];
         /* slide: fills address VRAM, so they keep the newer frame's place in the region */
@@ -4234,7 +4459,8 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 vertex_color(t, k, v->color);
                 v->color[3] = 1.0f;
             }
-            if (t->skip) { /* the GPU rejects it in the newer frame: keep it while the older frame drew it */
+            if (t->skip && !t->sat) { /* the GPU rejects it in the newer frame: keep it while the older frame drew it
+                                       * (a saturated packet the GPU draws from its projection, without the size limit) */
                 int keep = !fix;
                 if (keep) {
                     float lx = 1e9f, hx = -1e9f, ly = 1e9f, hy = -1e9f;
@@ -4378,7 +4604,14 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     how[k] = 'P';
                     s_new_xyz[k][0] = p.x; s_new_xyz[k][1] = p.y; s_new_xyz[k][2] = p.z;
                     s_old_xyz[k][0] = s_old_xyz[k][1] = 0; s_old_xyz[k][2] = 1;
-                    if (t->tok[k]) {
+                    const Spin* wb = t->tok[k] ? pc_wheel_body(t) : NULL;
+                    if (wb) {
+                        tokened++;
+                        lerped++;
+                        how[k] = 'L';
+                        pc_wheel_place(wb, alpha, &p);
+                        s_wheels++;
+                    } else if (t->tok[k]) {
                         tokened++;
                         P3 q;
                         how[k] = old_vertex(old, nw, t, t->tok[k], &t->p[k], (t->world >> k) & 1, &q);
@@ -4429,8 +4662,9 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         }
         if (s_gone_on && !screen_used && gone_turned(old, nw, t, o, how)) continue; /* faces away in between */
         int paired = 0;
-        if (s_pair_on && pairable(t) && !band) {
-            const Tri* sq = pc_sky_pair(old, nw, i);
+        const Tri* shadow = s_pair_on && !band && !t->hud ? pc_shadow_pair(old, nw, i) : NULL;
+        if (s_pair_on && (pairable(t) || shadow) && !band) {
+            const Tri* sq = shadow ? shadow : pc_sky_pair(old, nw, i);
             const Tri* q = sq                        ? sq
                            : t->kind != 3              ? pair_old(old, t)
                            : s_line_old[i] != UINT32_MAX ? &old->tris[s_line_old[i]]
@@ -4440,7 +4674,10 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                  * frames themselves sub-pixel, so a lerp of the words ends up to a pixel off the next frame and
                  * the piece's edges jump at every game frame. */
                 for (int k = 0; k < 3; k++) {
-                    const int nown = (t->drawn & ~t->proj) >> k & 1, qown = (q->drawn & ~q->proj) >> k & 1;
+                    /* a shadow's projected corners: the GPU drew them at their PGXP positions too */
+                    const uint8_t tmask = shadow ? t->drawn : (uint8_t)(t->drawn & ~t->proj);
+                    const uint8_t qmask = shadow ? q->drawn : (uint8_t)(q->drawn & ~q->proj);
+                    const int nown = tmask >> k & 1, qown = qmask >> k & 1;
                     const float nx = (nown ? t->gx[k] : (float)t->sx[k]) + (float)t->dx;
                     const float ny = (nown ? t->gy[k] : (float)t->sy[k]) + (float)t->dy;
                     const float qx = (qown ? q->gx[k] : (float)q->sx[k]) + (float)q->dx;
@@ -4460,8 +4697,11 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         }
         if (fades && fade_overlay(t)) fade_color(old, nw, i, frame_alpha, o); /* screen fades at 60 fps */
         /* The GPU rejected it in the newer frame (too wide or tall: one vertex by the camera). If it fitted in the
-         * older frame, which drew it, keep it in between: otherwise the surface it covered opens up for 2 vblanks. */
-        if (t->skip) {
+         * older frame, which drew it, keep it in between: otherwise the surface it covered opens up for 2 vblanks.
+         * A saturated packet (sat) is not rejected: the GPU draws it from its projection with no size limit. Dropped
+         * here, a tall flag pole beside a stopped car showed only in the game frames: it flickered at 30 Hz. */
+        s_pv.sat_skip += (uint64_t)(t->skip && t->sat);
+        if (t->skip && !t->sat) {
             int keep = has_old(how[0]) && has_old(how[1]) && has_old(how[2]);
             if (keep) {
                 float lo_x = 1e9f, hi_x = -1e9f, lo_y = 1e9f, hi_y = -1e9f;
@@ -4473,6 +4713,18 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     if (qy > hi_y) hi_y = qy;
                 }
                 keep = hi_x - lo_x <= 1023.0f && hi_y - lo_y <= 511.0f;
+                /* The in-between must fit too: a flag pole passing beside the camera fitted in the older frame
+                 * and was rejected in the newer one, and the in-between drew it half way, over half the screen
+                 * (one frame of a giant cream block); the game frames show no pole there. */
+                lo_x = hi_x = (float)o->vertices[0].x;
+                lo_y = hi_y = (float)o->vertices[0].y;
+                for (int k = 1; k < 3; k++) {
+                    lo_x = fminf(lo_x, (float)o->vertices[k].x); hi_x = fmaxf(hi_x, (float)o->vertices[k].x);
+                    lo_y = fminf(lo_y, (float)o->vertices[k].y); hi_y = fmaxf(hi_y, (float)o->vertices[k].y);
+                }
+                const int fits = hi_x - lo_x <= 1023.0f && hi_y - lo_y <= 511.0f;
+                s_pv.big_drop += (uint64_t)(keep && !fits);
+                keep = keep && fits;
             }
             if (!keep) {
                 how[0] = 'X';
@@ -4976,12 +5228,28 @@ static int command(const char* args, char* reply, int cap) {
     }
     if (args && !strcmp(args, "cuts"))
         return snprintf(reply, (size_t)cap, "{\"cutdeg\":%.1f,\"cam_cuts\":%llu}", s_cut_deg, (unsigned long long)s_cam_cuts);
+    if (args && !strncmp(args, "carjump", 7)) {
+        if (args[7] == ' ') s_car_jump_px = (float)atof(args + 8);
+        int len = snprintf(reply, (size_t)cap, "{\"px\":%.1f,\"cuts\":%llu,\"j\":[", s_car_jump_px,
+                           (unsigned long long)s_car_cuts);
+        const uint32_t cnt = s_njumps < 64 ? s_njumps : 64;
+        for (uint32_t j = 0; j < cnt && len < cap - 48; j++) {
+            const uint32_t k = (s_njumps - cnt + j) & 63u;
+            len += snprintf(reply + len, (size_t)(cap - len), "%s[%u,%u,%.1f]", j ? "," : "", s_jumps[k].seq,
+                            s_jumps[k].n, s_jumps[k].med);
+        }
+        len += snprintf(reply + len, (size_t)(cap - len), "],\"log\":[");
+        for (uint32_t k = 0; k < 16u && len < cap - 48; k++)
+            len += snprintf(reply + len, (size_t)(cap - len), "%s[%u,%u,%u,%.1f]", k ? "," : "", s_cutlog[k].seq,
+                            s_cutlog[k].n, s_cutlog[k].car, s_cutlog[k].med);
+        return len + snprintf(reply + len, (size_t)(cap - len), "]}");
+    }
     if (args && !strcmp(args, "shift")) { /* debug: the last 256 frame pairs' shared level vertex screen shift */
         int len = snprintf(reply, (size_t)cap, "{\"shift\":[");
         const uint32_t cnt = s_shift_n < 256 ? s_shift_n : 256;
         for (uint32_t j = 0; j < cnt && len < cap - 64; j++) {
             const uint32_t k = (s_shift_n - cnt + j) & 255;
-            len += snprintf(reply + len, (size_t)(cap - len), "%s[%u,%u,%.1f,%.1f,%.2f,%.0f]", j ? "," : "", s_shift[k].seq,
+            len += snprintf(reply + len, (size_t)(cap - len), "%s[%u,%u,%.1f,%.1f,%.2f,%.3f]", j ? "," : "", s_shift[k].seq,
                             s_shift[k].n, s_shift[k].med, s_shift[k].p90, s_shift[k].ang, s_shift[k].tr);
         }
         return len + snprintf(reply + len, (size_t)(cap - len), "]}");
@@ -5121,11 +5389,11 @@ static int command(const char* args, char* reply, int cap) {
                 e[k] = (double)(t->sx[b] - t->sx[a]) * (py - t->dy - t->sy[a]) - (double)(t->sy[b] - t->sy[a]) * (px - t->dx - t->sx[a]);
             }
             if (!((e[0] >= 0 && e[1] >= 0 && e[2] >= 0) || (e[0] <= 0 && e[1] <= 0 && e[2] <= 0))) continue;
-            o += snprintf(reply + o, (size_t)(cap - o), "%s\"i%u l%u pkt%u k%u p%u tex%u semi%d d%u tp%03X clut%u,%u w%u aff%u far%u nz%.0f band%u rgb%06X,%06X,%06X [%d,%d %d,%d %d,%d]\"",
+            o += snprintf(reply + o, (size_t)(cap - o), "%s\"i%u l%u pkt%u k%u p%u tex%u semi%d d%u tp%03X clut%u,%u w%u aff%u far%u nz%.0f band%u rgb%06X,%06X,%06X [%d,%d %d,%d %d,%d] uv%u,%u %u,%u %u,%u a%08X\"",
                           c++ ? "," : "", i, t->list, t->pkt, t->kind, t->proj, t->textured, t->m.semi,
                           (t->m.flags & PSX_PRESENTATION_DITHER) != 0, t->m.texpage, t->m.clut_x, t->m.clut_y, t->world, t->affine, t->far, (double)t->near_z, t->band,
                           t->rgb[0], t->rgb[1], t->rgb[2], t->sx[0] + t->dx, t->sy[0] + t->dy, t->sx[1] + t->dx, t->sy[1] + t->dy,
-                          t->sx[2] + t->dx, t->sy[2] + t->dy);
+                          t->sx[2] + t->dx, t->sy[2] + t->dy, t->u[0], t->v[0], t->u[1], t->v[1], t->u[2], t->v[2], t->addr);
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
@@ -5331,6 +5599,28 @@ static int command(const char* args, char* reply, int cap) {
         memset(&s_str, 0, sizeof s_str);
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
+    if (args && !strcmp(args, "cdepth")) /* close-up car sorting: store addresses marked */
+        return snprintf(reply, (size_t)cap, "{\"on\":%d,\"marked\":%llu}", pc_detail_car_depth(),
+                        (unsigned long long)s_dmarked);
+    if (args && (!strcmp(args, "wheel") || !strcmp(args, "wheel0") || !strcmp(args, "wheel1"))) {
+        if (args[5]) s_wheel_on = args[5] == '1';
+        uint32_t nw = 0;
+        while (nw < WHEEL_CAP && s_wheel_grp[nw]) nw++;
+        int o = snprintf(reply, (size_t)cap, "{\"wheel\":%d,\"groups\":%u,\"corners\":%llu,\"g\":[", s_wheel_on, nw,
+                         (unsigned long long)s_wheels);
+        for (uint32_t i = 0; i < nw && o < cap - 200; i++) {
+            const Spin* g = spin_find(s_wheel_grp[i], 0);
+            if (!g || !g->n) continue;
+            o += snprintf(reply + o, (size_t)(cap - o), "\"%08X c%u w%u n%u nv%u tr%.2f o %.1f %.1f %.1f n %.1f %.1f %.1f f%.0f\",",
+                          g->grp, s_wheel_car[i], s_wheel_is[i], g->n, g->nv, g->r[0][0] + g->r[1][1] + g->r[2][2], g->so[0] / g->n, g->so[1] / g->n, g->so[2] / g->n, g->sn[0] / g->n,
+                          g->sn[1] / g->n, g->sn[2] / g->n, g->fx);
+        }
+        return o + snprintf(reply + o, (size_t)(cap - o), "\"\"]}");
+    }
+    if (args && !strcmp(args, "skips")) /* debug: oversize packets in the in-betweens (sat drawn, too big dropped) */
+        return snprintf(reply, (size_t)cap, "{\"kept\":%llu,\"sat_skip\":%llu,\"big_drop\":%llu}",
+                        (unsigned long long)s_pv.kept, (unsigned long long)s_pv.sat_skip,
+                        (unsigned long long)s_pv.big_drop);
     if (args && (!strcmp(args, "hl0") || !strcmp(args, "hl1"))) {
         s_hl = args[2] == '1';
         return snprintf(reply, (size_t)cap, "{\"hl\":%d}", s_hl);
@@ -5553,6 +5843,8 @@ static void activate(void) {
     if (cb && *cb) s_clip_box = *cb != '0';
     const char* gv = getenv("PC_SMOOTH_GOVERNOR"); /* 0: draw every in-between (A/B of the time budget) */
     if (gv && *gv) s_gov_on = *gv != '0';
+    const char* wc = getenv("PC_WHEEL_CARRY"); /* 0: wheels without pc_wheel_place (A/B for a playtest) */
+    if (wc && *wc) s_wheel_on = *wc != '0';
     if (!on()) return;
     if (!s_rec) {
         s_rec = (Rec*)calloc(SLOTS, sizeof(Rec));
@@ -5600,7 +5892,19 @@ static const PcSite PC_SITES[] = {
     {0x80020a60u, 0xe8ce0010u, sxy_rtpt},
     {0x80020a98u, 0xe84e0000u, sxy_rtps},
     {0x80020b54u, 0x27bdffc0u, entry_a3},
+    {0x80020c88u, 0xe8cc0008u, sxy_rtpt},
+    {0x80020c8cu, 0xe8cd000cu, sxy_rtpt},
+    {0x80020c90u, 0xe8ce0010u, sxy_rtpt},
+    {0x80020e28u, 0xe8cc0008u, sxy_rtpt},
+    {0x80020e2cu, 0xe8cd000cu, sxy_rtpt},
+    {0x80020e30u, 0xe8ce0010u, sxy_rtpt},
     {0x80020e68u, 0xe84e0000u, sxy_rtps},
+    {0x80021008u, 0xe8cc0008u, sxy_rtpt},
+    {0x8002100cu, 0xe8cd0010u, sxy_rtpt},
+    {0x80021010u, 0xe8ce0018u, sxy_rtpt},
+    {0x800211b0u, 0xe92c0008u, sxy_rtpt},
+    {0x800211b4u, 0xe92d0010u, sxy_rtpt},
+    {0x800211b8u, 0xe92e0018u, sxy_rtpt},
     {0x800211f4u, 0xe84e0000u, sxy_rtps},
     {0x80022ac4u, 0xeaac0008u, sxy_rtpt},
     {0x80022ac8u, 0xeaad0010u, sxy_rtpt},
@@ -5610,7 +5914,19 @@ static const PcSite PC_SITES[] = {
     {0x80022f44u, 0xea0e0018u, sxy_rtpt},
     {0x8002306cu, 0xe84e0000u, sxy_rtps},
     {0x800235b4u, 0x27bdffa8u, entry_a3},
+    {0x8002373cu, 0xe8ac0008u, sxy_rtpt},
+    {0x80023740u, 0xe8ad000cu, sxy_rtpt},
+    {0x80023744u, 0xe8ae0010u, sxy_rtpt},
+    {0x80023904u, 0xe8ac0008u, sxy_rtpt},
+    {0x80023908u, 0xe8ad000cu, sxy_rtpt},
+    {0x8002390cu, 0xe8ae0010u, sxy_rtpt},
     {0x80023944u, 0xe84e0000u, sxy_rtps},
+    {0x80023b10u, 0xe8ac0008u, sxy_rtpt},
+    {0x80023b14u, 0xe8ad0010u, sxy_rtpt},
+    {0x80023b18u, 0xe8ae0018u, sxy_rtpt},
+    {0x80023ce8u, 0xea6c0008u, sxy_rtpt},
+    {0x80023cecu, 0xea6d0010u, sxy_rtpt},
+    {0x80023cf0u, 0xea6e0018u, sxy_rtpt},
     {0x80023d34u, 0xe84e0000u, sxy_rtps},
     {0x80023e9cu, 0xe84e0000u, sxy_rtps},
     {0x80023f6cu, 0xe84e0000u, sxy_rtps},
@@ -5635,11 +5951,35 @@ static const PcSite PC_SITES[] = {
     {0x80024c38u, 0xe84e0000u, sxy_rtps},
     {0x80024d20u, 0xe84e0000u, sxy_rtps},
     {0x80024e08u, 0xe84e0000u, sxy_rtps},
-    {0x800282b0u, 0x27bdffc0u, entry_a2},
+    {0x800282b0u, 0x27bdffc0u, entry_car},
+    {0x80028464u, 0xe8ec0008u, sxy_rtpt},
+    {0x80028468u, 0xe8ed0010u, sxy_rtpt},
+    {0x8002846cu, 0xe8ee0018u, sxy_rtpt},
+    {0x80028634u, 0xe8ec0008u, sxy_rtpt},
+    {0x80028638u, 0xe8ed0010u, sxy_rtpt},
+    {0x8002863cu, 0xe8ee0018u, sxy_rtpt},
+    {0x800286dcu, 0xe90e0000u, sxy_rtps},
+    {0x80028920u, 0xe90c0008u, sxy_rtpt},
+    {0x80028924u, 0xe90d0014u, sxy_rtpt},
+    {0x80028928u, 0xe90e0020u, sxy_rtpt},
+    {0x80028b18u, 0xe90c0008u, sxy_rtpt},
+    {0x80028b1cu, 0xe90d0014u, sxy_rtpt},
+    {0x80028b20u, 0xe90e0020u, sxy_rtpt},
+    {0x80028bc4u, 0xe8ee0000u, sxy_rtps},
+    {0x80028c90u, 0x27bdffd0u, entry_car},
     {0x80028e38u, 0xe90c0008u, sxy_rtpt},
     {0x80028e3cu, 0xe90d0014u, sxy_rtpt},
     {0x80028e40u, 0xe90e0020u, sxy_rtpt},
+    {0x80028ee8u, 0xe8ee0000u, sxy_rtps},
+    {0x80029004u, 0x27bdffa0u, entry_car},
+    {0x80029174u, 0xea6c0008u, sxy_rtpt},
+    {0x80029178u, 0xea6d0014u, sxy_rtpt},
+    {0x8002917cu, 0xea6e0020u, sxy_rtpt},
+    {0x80029454u, 0xe90c0008u, sxy_rtpt},
+    {0x80029458u, 0xe90d0014u, sxy_rtpt},
+    {0x8002945cu, 0xe90e0020u, sxy_rtpt},
     {0x80029494u, 0xe8ae0000u, sxy_rtps},
+    {0x800295b0u, 0x27bdff38u, entry_car},
     {0x80029c88u, 0xe86c0008u, sxy_rtpt},
     {0x80029c8cu, 0xe86d0010u, sxy_rtpt},
     {0x80029c90u, 0xe86e0018u, sxy_rtpt},
@@ -5662,16 +6002,43 @@ static const PcSite PC_SITES[] = {
     {0x80038ef4u, 0xe86c0000u, sxy_rtpt},
     {0x80038ef8u, 0xe84d0000u, sxy_rtpt},
     {0x80038efcu, 0xe84e0000u, sxy_rtpt},
+    {0x8003904cu, 0xe84c0000u, sxy_rtpt},
+    {0x80039050u, 0xe84d0004u, sxy_rtpt},
+    {0x80039054u, 0xe84e0008u, sxy_rtpt},
+    {0x800390c8u, 0xea4c0008u, sxy_rtpt},
+    {0x800390ccu, 0xea4d0010u, sxy_rtpt},
+    {0x800390d0u, 0xea4e0018u, sxy_rtpt},
+    {0x80039130u, 0xe84e0000u, sxy_rtps},
+    {0x80039244u, 0xe86c0008u, sxy_rtpt},
+    {0x80039248u, 0xe86d0010u, sxy_rtpt},
+    {0x8003924cu, 0xe86e0018u, sxy_rtpt},
+    {0x8003929cu, 0xe84e0000u, sxy_rtps},
     {0x800393ecu, 0x3c02800au, entry_fn},
     {0x80039818u, 0xe86c0000u, sxy_rtpt},
     {0x8003981cu, 0xe84d0000u, sxy_rtpt},
     {0x80039820u, 0xe84e0000u, sxy_rtpt},
+    {0x8003cbe4u, 0x27bdffa0u, entry_char},
+    {0x8003cd68u, 0xea0c0008u, sxy_rtpt},
+    {0x8003cd6cu, 0xea0d0010u, sxy_rtpt},
+    {0x8003cd70u, 0xea0e0018u, sxy_rtpt},
+    {0x8003cf28u, 0xea0c0008u, sxy_rtpt},
+    {0x8003cf2cu, 0xea0d0010u, sxy_rtpt},
+    {0x8003cf30u, 0xea0e0018u, sxy_rtpt},
+    {0x8003cfa4u, 0xea6e0000u, sxy_rtps},
+    {0x8003d1bcu, 0xe8ec0008u, sxy_rtpt},
+    {0x8003d1c0u, 0xe8ed0014u, sxy_rtpt},
+    {0x8003d1c4u, 0xe8ee0020u, sxy_rtpt},
+    {0x8003d384u, 0xe8ec0008u, sxy_rtpt},
+    {0x8003d388u, 0xe8ed0014u, sxy_rtpt},
+    {0x8003d38cu, 0xe8ee0020u, sxy_rtpt},
+    {0x8003d440u, 0xe90e0000u, sxy_rtps},
 };
 /* Porsche: two-player races (u8 0x800D4977 = 2, observed 2026-12-15) draw both players' views each frame and stay at
  * the native 30 fps in the first release (the user's choice). Their frames do not reach this call today either;
  * the check keeps it so if they ever do. */
 #define PC_PLAYERS 0x800D4977u
 static void ot_dma_env(struct CPUState* cpu, uint32_t a) {
+    car_depth_flush();
     if (((psx_mod_read_word(PC_PLAYERS & ~3u) >> ((PC_PLAYERS & 3u) * 8)) & 0xFFu) >= 2) return;
     ot_dma(cpu, a);
     frame_end(cpu, a);

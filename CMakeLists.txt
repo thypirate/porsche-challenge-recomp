@@ -48,6 +48,8 @@ endif()
 
 psxrecomp_add_game_runtime(psx-runtime
     PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"
+    # PGXP build flavour: keeps the precise projection through stores, reloads and corner copies.
+    PGXP
     # ENABLE_NETPLAY_IF_PRESENT
     # NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"
     # ENABLE_SETUP_WIZARD

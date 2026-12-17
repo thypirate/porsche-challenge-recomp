@@ -45,6 +45,7 @@
 #include "cpu_state.h"
 #include "mod_memory.h"
 #include "mod_plugins.h"
+#include "pgxp.h"
 
 #define ID "pc.detail"
 
@@ -84,6 +85,14 @@ static int s_view;        /* 0: original, else segments ahead (one player) */
 static int s_back = PC_BACK_FAR;
 static int s_zsf_half = 1; /* PC_VIEW_ZSF=0 keeps the original depth scale (test) */
 static int s_car_full;    /* 1: wheels and lights at any distance */
+/* Close-up cars sort by true depth (Full car detail). In the start close-ups every face of a car and its driver is
+ * nearer than the depth buffer's cutoff (SZ 1024, PSX_PGXP_DEPTH_NEAR), so they keep the game's painter order: the
+ * game sorts a car's faces coarsely, and the countdown close-up (Stuttgart, race tick 78) shows another car's number
+ * plate over the front wheel and the headrest over the driver's face, in the game's own frames and in 4:3 too. The
+ * vertex stores of the car renderers and the driver renderer are marked (pc_scene.c, pc_car_depth_note), and marked
+ * triangles depth test among themselves at any distance (selective depth). PC_CAR_DEPTH=0 keeps painter order. */
+static int s_car_depth = 1;
+int pc_detail_car_depth(void) { return s_car_full && s_car_depth; }
 static uint64_t s_walks, s_raised, s_stopped, s_car_lifts, s_list_max;
 static int s_alloc_full;          /* this track load makes full copies for every slot */
 static uint32_t s_ext = PC_EXT_BASE, s_heap_saved;
@@ -228,10 +237,22 @@ static void read_options(void) {
     s_car_full = psx_mod_current_option_value("car_detail", v, sizeof v) && !strcmp(v, "full");
     e = getenv("PC_CAR_DETAIL");
     if (e && *e) s_car_full = *e == '1';
+    e = getenv("PC_CAR_DEPTH");
+    s_car_depth = !(e && *e == '0');
+    psx_mod_set_selective_depth(s_car_full && s_car_depth);
 }
 
 static void activate(void) {
     read_options();
+    /* Precise culling: the car draw culls back faces with NCLIP on the integer SXY. On a full model far away
+     * (Alpine grid, race tick 220: the car ahead about 35 px wide) faces of the inside and the deck that are edge-on
+     * on the PS1 grid pass that test, and the depth buffer cannot hide them (the body's faces there are culled the
+     * same way): black stripes and broken tail lights across the rear, in the game's own frames, with the depth
+     * buffer, the far depth scale and perspective texturing each off as well. NCLIP on the exact positions removes
+     * them. The game itself draws the low model that far, so the original setting never showed it. The runtime arms
+     * it only with geometry correction and never in netplay; PSX_PGXP_CULLING=0 turns it off for A/B runs (as in
+     * the Syphon Filter ports' character geometry). */
+    pgxp_mod_request(1, 0, 1);
     fprintf(stdout, "pc: detail: view %d segments ahead%s, car detail %s\n", s_view, s_view ? "" : " (original)",
             s_car_full ? "full" : "original");
     fflush(stdout);

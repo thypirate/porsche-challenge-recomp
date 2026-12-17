@@ -202,6 +202,12 @@ static void widescreen_activate(void) {
     if ((uint64_t)num * 9u > (uint64_t)den * 21u) { num = 21u; den = 9u; }
     if (!psx_mod_set_fixed_display_aspect(num, den)) return;
     gpu_ws_set_native_scene_predicate(two_player_native);
+    /* The PS1 clamps projected screen x to -1024..1023, so close scenery past a wide edge can fold onto the clamp and
+     * draw thin streaks; recover the true x from the PGXP transport (host triangles only; PC_WS_PROJ=0 turns it off). */
+    {
+        const char* proj = getenv("PC_WS_PROJ");
+        (void)psx_mod_set_native_wide_projection_correction(!(proj && strcmp(proj, "0") == 0));
+    }
     if (adaptive) (void)psx_mod_set_adaptive_display_aspect(21u, 9u);
     side_fill_activate();
     fprintf(stdout, "pc: widescreen %u:%u%s\n", num, den, adaptive ? " (fit to window, up to 21:9)" : "");

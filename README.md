@@ -25,8 +25,8 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
 Set in the game's launcher. Each one can be switched back to the original. The cars, tracks and handling stay as
 they were.
 
-- **60 fps Smooth Motion**: one-player races run at 60 fps instead of 30, built from the game's own geometry. The
-  game itself still runs at its original speed. Two-player stays at 30 fps.
+- **60 fps Smooth Motion**: races run at 60 fps instead of 30, built from the game's own geometry. The
+  game itself still runs at its original speed. Two-player split screen included.
 - **Widescreen**: 16:9 or 21:9 in races, with the sky, scenery and track filling the extra width. Two-player
   split screen goes wide too, with the line between the two views running the full width.
 - **Far view**: the track and scenery are drawn about twice as far ahead.

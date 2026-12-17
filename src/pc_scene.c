@@ -768,7 +768,10 @@ int gpu_ws_display_width(void); /* gpu.c: the game's display width */
 static void area_of(int16_t* ax, int16_t* ay) {
     const int left = (int)(s_e3 & 0x3FF), right = (int)(s_e4 & 0x3FF);
     *ax = (int16_t)(left > 0 && right + 1 == 2 * left && 2 * left == gpu_ws_display_width() ? 0 : left);
-    *ay = (int16_t)((s_e3 >> 10) & 0x1FF);
+    /* Porsche two-player: a top/bottom split of a 240-line frame. The bottom view's draw area is rows 120..239 of the
+     * frame (buffer 0 at y 0, buffer 1 at y 240); it belongs to the frame above it, like the right half above. */
+    const int top = (int)((s_e3 >> 10) & 0x1FF), bottom = (int)((s_e4 >> 10) & 0x1FF);
+    *ay = (int16_t)(top % 240 == 120 && bottom == top + 119 ? top - 120 : top);
 }
 static void clip_of(Tri* t) {
     t->m.clip[0] = (int16_t)((s_e3 & 0x3FF) - t->ax);
@@ -6033,15 +6036,26 @@ static const PcSite PC_SITES[] = {
     {0x8003d38cu, 0xe8ee0020u, sxy_rtpt},
     {0x8003d440u, 0xe90e0000u, sxy_rtps},
 };
-/* Porsche: two-player races (u8 0x800D4977 = 2, observed 2026-12-15) draw both players' views each frame and stay at
- * the native 30 fps in the first release (the user's choice). Their frames do not reach this call today either;
- * the check keeps it so if they ever do. */
+/* Porsche: two-player races (u8 0x800D4977 = 2, observed 2026-12-15) draw both players' views each frame and send
+ * them with DrawOTag (0x80049654), not this call: ot_dma_2p seals their frame there. This call skips them so a
+ * two-player frame is never sealed twice. */
 #define PC_PLAYERS 0x800D4977u
 static void ot_dma_env(struct CPUState* cpu, uint32_t a) {
     car_depth_flush();
     if (((psx_mod_read_word(PC_PLAYERS & ~3u) >> ((PC_PLAYERS & 3u) * 8)) & 0xFFu) >= 2) return;
     ot_dma(cpu, a);
     frame_end(cpu, a);
+}
+/* Two-player races draw both views from one ordering table with DrawOTag (race frame end 0x80025F28 on): the bottom
+ * view's draw environment in entry 2n-1, where the walk starts, the top view's in entry n-1. n = s16 0x800D4704,
+ * buffer s16 0x800D4706, table 0x800CC694 + buffer * 0x4070. That list seals the two-view frame; any other DrawOTag
+ * list (debug text, menus) is only walked. PC_2P_60=0 keeps two-player at 30 fps (test switch). */
+static int s_2p_on = 1;
+static void ot_dma_2p(struct CPUState* cpu, uint32_t a) {
+    ot_dma(cpu, a);
+    if (!s_2p_on || ((psx_mod_read_word(PC_PLAYERS & ~3u) >> ((PC_PLAYERS & 3u) * 8)) & 0xFFu) != 2) return;
+    const uint32_t n = psx_mod_read_half(0x800D4704u), buf = psx_mod_read_half(0x800D4706u) & 1u;
+    if (n && cpu->gpr[5] == 0x800CC694u + buf * 0x4070u + (2u * n - 1u) * 4u) frame_end(cpu, a);
 }
 PSX_MOD_CONSTRUCTOR(pc_register_scene) {
     (void)psx_mod_register_command("pc_scene", command);
@@ -6050,7 +6064,8 @@ PSX_MOD_CONSTRUCTOR(pc_register_scene) {
     (void)psx_mod_register_vblank_plugin(ID, gov_vblank);
     (void)psx_mod_register_savestate_plugin(ID, gov_restore);
     (void)psx_mod_register_instruction_plugin(ID, 0x80049830u, 0x0040F809u, ot_dma_env); /* DrawOTagEnv: jalr v0 */
-    (void)psx_mod_register_instruction_plugin(ID, 0x800496ACu, 0x0040F809u, ot_dma);     /* DrawOTag: jalr v0 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x800496ACu, 0x0040F809u, ot_dma_2p);  /* DrawOTag: jalr v0 */
+    { const char* e = getenv("PC_2P_60"); s_2p_on = !(e && !strcmp(e, "0")); }
     for (size_t i = 0; i < sizeof PC_SITES / sizeof PC_SITES[0]; i++)
         (void)psx_mod_register_instruction_plugin(ID, PC_SITES[i].pc, PC_SITES[i].word, PC_SITES[i].fn);
 }

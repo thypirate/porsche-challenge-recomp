@@ -41,6 +41,20 @@
  * fixed slot (level-1 slot 1, made translucent by 0x80029F38) and keeps the game's choice of level. The draw checks
  * the slots in RAM, not a host flag, so a savestate from either setting draws correctly.
  *
+ * Close-up path. The renderers skip a face when a corner is nearer than half the projection distance H (the GTE's
+ * FLAG). For a low-level car nearer than 200 units, or the view's own car, the game sets [$sp+0x70] (0x80027AD4..
+ * 0x80027B88) and draws with the matrix and H halved (0x800277F8: 512 -> 256), so faces survive to half that distance.
+ * A level-0 car never gets the flag, as the game only draws its first car so. Every car at level 0 skipped the path,
+ * and a car passing the camera was torn open (demo, recording 2026-12-19 18-21 at 2.2 s). Cars whose level "full"
+ * raised take the game's own test at 0x80027B90 (close_up).
+ *
+ * Closed bodies. Even there a face with one corner nearer than the limit was left out whole, and for a few frames a car
+ * passing right beside the camera missed a wing or a door (the original does the same). In the car and driver renderers
+ * a corner that near now moves straight forward to the limit before it is projected (near_rtpt, near_rtps), when the
+ * face has another corner in front of it. Every face takes the same point for a shared corner, so the body stays closed.
+ * Not while the camera is inside the car's outline (near_inside): the countdown camera moves through a car (USA, "2"),
+ * and the faces the game leaves out there would cover the view.
+ *
  * Both options are on ("far", "full") by default; "original" restores the game's own behaviour. PC_VIEW=<segments> and PC_CAR_DETAIL=1/0 override the launcher
  * for a test run. Debug: mod_cmd pc_detail [stats | reset].
  * Addresses: SCUS-94187 CAR.EXE; scratchpad.md "Feature 2 research" (local). */
@@ -85,6 +99,7 @@
 #define REG_S1 17
 #define REG_S3 19
 #define REG_S4 20
+#define REG_S5 21
 #define REG_S6 22
 #define REG_SP 29
 
@@ -99,7 +114,9 @@ static int s_car_full;    /* 1: wheels and lights at any distance */
  * game sorts a car's faces coarsely, and the countdown close-up (Stuttgart, race tick 78) shows another car's number
  * plate over the front wheel and the headrest over the driver's face, in the game's own frames and in 4:3 too. The
  * vertex stores of the car renderers and the driver renderer are marked (pc_scene.c, pc_car_depth_note), and marked
- * triangles depth test among themselves at any distance (selective depth). PC_CAR_DEPTH=0 keeps painter order. */
+ * triangles depth test among themselves at any distance (selective depth). The headrest hoop is a semi-transparent
+ * cutout (GP0 0x3E) drawn after the head, so see-through car faces are tested too, without writing depth (2).
+ * PC_CAR_DEPTH=0 keeps painter order. */
 static int s_car_depth = 1;
 int pc_detail_car_depth(void) { return s_car_full && s_car_depth; }
 static uint64_t s_walks, s_raised, s_stopped, s_car_lifts, s_list_max;
@@ -223,13 +240,17 @@ static void copy_ret(struct CPUState* cpu, uint32_t a) {
 static int full_slot(uint32_t n) {
     return n < PC_SLOTS_FULL && in_ext(rd32(PC_SLOT_BASE + n * PC_SLOT_SIZE));
 }
+static int s_raised_level; /* this car would have drawn at level 1 */
+static uint64_t s_close;
 static int models_on(void) { return s_car_full && rd8(PC_PLAYERS) == 1 && full_slot(1); }
 
 /* 0x80027A60 bne $t1,$zr: $t1 = the car's requested level; [$sp+0x68] = 1 for the time trial ghost (fixed slot). */
 static void draw_level(struct CPUState* cpu, uint32_t a) {
     (void)a;
+    s_raised_level = 0;
     if (!cpu->gpr[REG_T1] || !models_on() || rd32(cpu->gpr[REG_SP] + 0x68u)) return;
     cpu->gpr[REG_T1] = 0;
+    s_raised_level = 1;
     s_forced++;
 }
 /* 0x80027A8C slt $v1,$v1,$v0: $v1 = level-0 slots used this frame, $v0 = the cap. */
@@ -238,7 +259,107 @@ static void draw_cap(struct CPUState* cpu, uint32_t a) {
     const uint32_t used = cpu->gpr[REG_V1];
     if ((int32_t)used < (int32_t)cpu->gpr[REG_V0] || !models_on() || !full_slot(used)) return;
     cpu->gpr[REG_V0] = used + 1u;
+    s_raised_level = 1;
     s_extra++;
+}
+/* 0x80027B90 lw $t2,0x68($sp): both levels meet here; $s5 = the car, [$sp+0xB8] = the view's own car, [$sp+0x70] = the
+ * close-up flag. The distance is the game's: the car's position (s16 x, z at 0x800D9224, 0x800D9228, 0x94 apart)
+ * from the camera's (0x800CC610, 0x800CC614), squared, up to 39,999. */
+static int32_t rds16(uint32_t a) { return (int16_t)(rd32(a & ~3u) >> ((a & 2u) * 8)); }
+static void close_up(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!s_raised_level || cpu->gpr[REG_T1]) return;
+    s_raised_level = 0;
+    const uint32_t car = cpu->gpr[REG_S5], sp = cpu->gpr[REG_SP];
+    if (car >= 8u) return;
+    const int64_t dx = rds16(0x800D9224u + car * 0x94u) - rds16(0x800CC610u);
+    const int64_t dz = rds16(0x800D9228u + car * 0x94u) - rds16(0x800CC614u);
+    if (car != rd32(sp + 0xB8u) && dx * dx + dz * dz > 39999) return;
+    wr32(sp + 0x70u, 1u);
+    s_close++;
+}
+
+/* Closed bodies (above): RTPT with the corners in V0..V2, RTPS with a quad's fourth in V0. The depth of a corner is row 3
+ * of the rotation times the corner plus TRZ; the GTE flags a depth of H / 2 or less. */
+#define PC_NEAR_REACH 4096 /* no car is longer: past this depth nothing of it is near */
+static int s_near = 1;     /* PC_CAR_NEAR=0 */
+static int s_near_face;    /* the quad at hand has a corner in front: its fourth may move too */
+static uint64_t s_near_moved;
+static int near_limit(const struct CPUState* cpu) { return (uint16_t)cpu->gte_ctrl[26] / 2 + 3; }
+static double near_depth(const struct CPUState* cpu, int x, int y, int z) {
+    const uint32_t *c = cpu->gte_ctrl;
+    return (int32_t)c[7] + ((double)(int16_t)c[3] * x + (double)(int16_t)(c[3] >> 16) * y + (double)(int16_t)c[4] * z) / 4096.0;
+}
+static double near_vertex(const struct CPUState* cpu, int slot) {
+    const uint32_t xy = cpu->gte_data[slot * 2];
+    return near_depth(cpu, (int16_t)xy, (int16_t)(xy >> 16), (int16_t)cpu->gte_data[slot * 2 + 1]);
+}
+static void near_move(struct CPUState* cpu, int slot, double z) {
+    const uint32_t *c = cpu->gte_ctrl, xy = cpu->gte_data[slot * 2];
+    const double r[3] = {(int16_t)c[3], (int16_t)(c[3] >> 16), (int16_t)c[4]}; /* the view direction in the car's axes */
+    const double n = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+    if (n <= 0.0) return;
+    const double k = (near_limit(cpu) - z) * 4096.0 / n;
+    const double v[3] = {(int16_t)xy + k * r[0], (int16_t)(xy >> 16) + k * r[1], (int16_t)cpu->gte_data[slot * 2 + 1] + k * r[2]};
+    int o[3];
+    for (int i = 0; i < 3; i++) {
+        if (v[i] < -32768.0 || v[i] > 32767.0) return;
+        o[i] = (int)(v[i] < 0 ? v[i] - 0.5 : v[i] + 0.5);
+    }
+    cpu->gte_data[slot * 2] = (uint32_t)(uint16_t)o[0] | (uint32_t)(uint16_t)o[1] << 16;
+    cpu->gte_data[slot * 2 + 1] = (uint32_t)(int32_t)o[2];
+    s_near_moved++;
+}
+/* Is the camera inside the car's outline, seen from above? The body is drawn first (RTPT 0x80028378), in the car's own
+ * axes: x -265..277 along the car, z -112..113 across. The same holds for its wheels, interior and driver, which have
+ * axes of their own and follow the body. The rows of the rotation are scaled (the first two by the screen's shape), so
+ * each is divided by its own length. */
+static int s_near_inside;
+static void near_inside(const struct CPUState* cpu) {
+    static uint32_t last[8];
+    const uint32_t* c = cpu->gte_ctrl;
+    if (!memcmp(last, c, sizeof last)) return;
+    memcpy(last, c, sizeof last);
+    const double r[9] = {(int16_t)c[0], (int16_t)(c[0] >> 16), (int16_t)c[1], (int16_t)(c[1] >> 16), (int16_t)c[2],
+                         (int16_t)(c[2] >> 16), (int16_t)c[3], (int16_t)(c[3] >> 16), (int16_t)c[4]};
+    double x = 0, z = 0;
+    for (int i = 0; i < 3; i++) {
+        const double *q = &r[3 * i], n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
+        if (n <= 0.0) return;
+        const double t = (int32_t)c[5 + i] * 4096.0 / n;
+        x -= q[0] * t;
+        z -= q[2] * t;
+    }
+    /* A little room around the outline. More before the nose and behind the tail: the countdown camera enters the
+     * player's car from behind, and there the near limit is twice as far. A car passing beside the camera is not that. */
+    const double room = near_limit(cpu) / 3.0;
+    s_near_inside = x > -265 - room && x < 277 + room && z > -128 && z < 129;
+}
+static void near_rtpt(struct CPUState* cpu, uint32_t a) {
+    s_near_face = 0;
+    if (a == 0x80028378u) near_inside(cpu);
+    if (!s_near || s_near_inside || !s_car_full || (int32_t)cpu->gte_ctrl[7] > PC_NEAR_REACH) return;
+    const int lim = near_limit(cpu);
+    double z[3];
+    int near = 0, front = 0;
+    for (int i = 0; i < 3; i++) {
+        z[i] = near_vertex(cpu, i);
+        if (z[i] < lim) near |= 1 << i;
+        else front = 1;
+    }
+    /* a quad's fourth corner follows the three in the model: $t1, or $s2 / $a2 in the driver renderer */
+    const uint32_t q = a == 0x80028594u || a == 0x80028A78u || a == 0x80028D6Cu || a == 0x8002938Cu ? cpu->gpr[9]
+                     : a == 0x8003CE7Cu ? cpu->gpr[18] : a == 0x8003D2D8u ? cpu->gpr[6] : 0u;
+    if (q && !front) front = near_depth(cpu, rds16(q + 24u), rds16(q + 26u), rds16(q + 28u)) >= lim;
+    s_near_face = front;
+    if (!near || !front) return;
+    for (int i = 0; i < 3; i++) if (near & 1 << i) near_move(cpu, i, z[i]);
+}
+static void near_rtps(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!s_near_face) return;
+    const double z = near_vertex(cpu, 0);
+    if (z < near_limit(cpu)) near_move(cpu, 0, z);
 }
 
 static void read_options(void) {
@@ -256,9 +377,11 @@ static void read_options(void) {
     s_car_full = psx_mod_current_option_value("car_detail", v, sizeof v) && !strcmp(v, "full");
     e = getenv("PC_CAR_DETAIL");
     if (e && *e) s_car_full = *e == '1';
+    e = getenv("PC_CAR_NEAR");
+    s_near = !(e && *e == '0');
     e = getenv("PC_CAR_DEPTH");
     s_car_depth = !(e && *e == '0');
-    psx_mod_set_selective_depth(s_car_full && s_car_depth);
+    psx_mod_set_selective_depth(s_car_full && s_car_depth ? 2 : 0);
 }
 
 static void activate(void) {
@@ -286,17 +409,18 @@ static int option_changed(const char* option_id, const char* value) {
 static int command(const char* args, char* reply, int cap) {
     if (args && !strcmp(args, "reset")) {
         s_walks = s_raised = s_stopped = s_car_lifts = s_list_max = s_demo_walks = 0;
-        s_copies = s_forced = s_extra = 0;
+        s_copies = s_forced = s_extra = s_close = 0;
         return snprintf(reply, (size_t)cap, "{\"reset\":1}");
     }
     return snprintf(reply, (size_t)cap,
                     "{\"view\":%d,\"car_full\":%d,\"walks\":%llu,\"raised\":%llu,\"stopped\":%llu,\"list_max\":%llu,"
                     "\"car_lifts\":%llu,\"ram8\":%d,\"models\":%d,\"copies\":%llu,\"ext_used\":%u,\"forced\":%llu,"
-                    "\"extra\":%llu,\"demo_walks\":%llu}",
+                    "\"extra\":%llu,\"demo_walks\":%llu,\"close_up\":%llu,\"near_moved\":%llu}",
                     s_view, s_car_full, (unsigned long long)s_walks, (unsigned long long)s_raised,
                     (unsigned long long)s_stopped, (unsigned long long)s_list_max, (unsigned long long)s_car_lifts, psx_ram_8mb_active(), models_on(),
                     (unsigned long long)s_copies, (unsigned)(s_ext - PC_EXT_BASE), (unsigned long long)s_forced,
-                    (unsigned long long)s_extra, (unsigned long long)s_demo_walks);
+                    (unsigned long long)s_extra, (unsigned long long)s_demo_walks, (unsigned long long)s_close,
+                    (unsigned long long)s_near_moved);
 }
 
 PSX_MOD_CONSTRUCTOR(pc_register_detail) {
@@ -317,4 +441,12 @@ PSX_MOD_CONSTRUCTOR(pc_register_detail) {
     (void)psx_mod_register_instruction_plugin(ID, 0x80026DE0u, 0x26310001u, copy_ret);    /* addiu s1,s1,1 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80027A60u, 0x1520000Eu, draw_level);  /* bne t1,zr */
     (void)psx_mod_register_instruction_plugin(ID, 0x80027A8Cu, 0x0062182Au, draw_cap);    /* slt v1,v1,v0 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80027B90u, 0x8FAA0068u, close_up);    /* lw t2,0x68(sp) */
+    static const uint32_t rtpt[] = {0x80028378u, 0x80028594u, 0x8002882Cu, 0x80028A78u, 0x80028D6Cu, 0x800290A8u,
+                                    0x8002938Cu, 0x8003CC80u, 0x8003CE7Cu, 0x8003D0B8u, 0x8003D2D8u};
+    static const uint32_t rtps[] = {0x80028654u, 0x80028B38u, 0x80028E58u, 0x80029474u, 0x8003CF48u, 0x8003D3A4u};
+    for (unsigned i = 0; i < sizeof rtpt / sizeof rtpt[0]; i++)
+        (void)psx_mod_register_instruction_plugin(ID, rtpt[i], 0x4A280030u, near_rtpt);
+    for (unsigned i = 0; i < sizeof rtps / sizeof rtps[0]; i++)
+        (void)psx_mod_register_instruction_plugin(ID, rtps[i], 0x4A180001u, near_rtps);
 }

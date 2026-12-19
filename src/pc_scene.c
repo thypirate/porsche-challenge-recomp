@@ -383,7 +383,7 @@ static void sxy_store(struct CPUState* cpu, uint32_t a, int rtps) {
     if (rtps) s_pcs.rtps++; else s_pcs.rtpt++;
 }
 /* Close-up car sorting (pc_detail.c, pc_detail_car_depth): the vertex stores of the car renderers (0x800282B0,
- * 0x80028C90, 0x80029004, 0x800295B0) and the driver renderer (0x8003CBE4) are marked for the selective depth test.
+ * 0x80028C90, 0x80029004; not the shadow on the ground, 0x800295B0) and the driver renderer (0x8003CBE4) are marked for the selective depth test.
  * The hook runs before its store, and a mark needs the stored word, so each store's address waits for the next hook
  * (the next store, a renderer entry or the list's DrawOTag) and is marked then. Independent of Smooth Motion. */
 int pc_detail_car_depth(void);
@@ -394,7 +394,7 @@ static void car_depth_flush(void) {
 }
 static void car_depth_note(const struct CPUState* cpu, uint32_t a) {
     car_depth_flush();
-    if (!((a >= 0x800282B0u && a < 0x80029D00u) || (a >= 0x8003CBE4u && a < 0x8003D450u)) || !pc_detail_car_depth())
+    if (!((a >= 0x800282B0u && a < 0x800295B0u) || (a >= 0x8003CBE4u && a < 0x8003D450u)) || !pc_detail_car_depth())
         return;
     const uint32_t w = psx_mod_read_word(a), rt = (w >> 16) & 31;
     if ((w >> 26) != 0x3A || rt < 12 || rt > 14) return;
@@ -1070,7 +1070,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
         }
         const int selective = psx_mod_selective_depth_enabled();
         const int scene = gl_renderer_get_pgxp_depth();
-        if (!(cmd & 2) && (selective || scene)) {
+        if (!(cmd & 2) ? (selective || scene) : selective == 2) {
             unsigned marks = PGXP_F_DEPTH | PGXP_F_PAINTER_ORDER;
             for (int k = 0; k < 3 && marks; k++) {
                 const int v = tris[q][k];
@@ -1078,7 +1078,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
             }
             if (!(marks & PGXP_F_PAINTER_ORDER)) {
                 if (selective && (marks & PGXP_F_DEPTH)) t->depth = PSX_PRESENTATION_DEPTH;
-                else if (scene && s_drawn_precise && !sat &&
+                else if (!(cmd & 2) && scene && s_drawn_precise && !sat &&
                          t->native_sz[0] > 0 && t->native_sz[1] > 0 && t->native_sz[2] > 0)
                     t->depth = PSX_PRESENTATION_SCENE_DEPTH;
             }

@@ -30,8 +30,21 @@ endif()
 # if(EXISTS "${PSXRECOMP_ROOT}/lib/recomp-net/CMakeLists.txt")
 #     set(PSX_NETPLAY ON CACHE BOOL "…" FORCE)
 # endif()
-# First-run setup wizard — enable after testing:
-# set(PSX_SETUP_WIZARD ON CACHE BOOL "…" FORCE)
+# Setup launcher (-DPC_SETUP_HOST=ON): the runtime without any game or BIOS C, plus the first-run setup wizard
+# (codegen_setup.c). The Windows build kit ships it as PorscheChallenge.exe at the kit root: on first start
+# it asks for the player's disc (and an optional SCPH-1001 dump; OpenBIOS otherwise), generates the game C, builds
+# build-release/ with the kit's flavor, and from then on forwards to that exe. It holds none of the game's code.
+option(PC_SETUP_HOST "Build the setup launcher (no game C; first-run generate + rebuild wizard)" OFF)
+if(PC_SETUP_HOST)
+    set(PSXRECOMP_FORCE_SETUP_HOST ON CACHE BOOL "Setup host: link no game C" FORCE)
+    set(PSX_SETUP_WIZARD ON CACHE BOOL "Advertise first-run setup wizard + Generate & rebuild in recomp-ui" FORCE)
+endif()
+# Build kit: the Windows kit ships kit-cache/ccache (scripts/build_kit_cache.sh), every framework object (runtime,
+# launcher, shared cores, third-party libraries, OpenBIOS) compiled with the kit's flags, so a player's first build
+# compiles little more than the game C. A checkout has none; -DPSXRECOMP_CCACHE_SEED_DIR= turns it off.
+if(NOT DEFINED PSXRECOMP_CCACHE_SEED_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/kit-cache/ccache")
+    set(PSXRECOMP_CCACHE_SEED_DIR "kit-cache/ccache" CACHE PATH "ccache directory shipped with the build kit")
+endif()
 include("${PSXRECOMP_ROOT}/runtime/runtime.cmake")
 
 # This project's own mod catalog. The FRAMEWORK stages it -- together with its
@@ -46,13 +59,43 @@ if(NOT IS_DIRECTORY "${PSX_PRELOADED_MODS}")
     set(PSX_PRELOADED_MODS "NONE")
 endif()
 
+# Release version: scripts/version.sh (SemVer from the commit subjects, docs/RELEASING.md) when git can run it,
+# else the VERSION file (source kits without .git). The framework takes it as the VERSION_FILE: a Release build
+# without -DPSX_GAME_VERSION uses it, and a PSX_GAME_VERSION that differs from it (a sticky cache) is warned about.
+set(_PC_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+if(WIN32)
+    find_program(PC_BASH bash PATHS "$ENV{ProgramFiles}/Git/bin" NO_DEFAULT_PATH)
+endif()
+find_program(PC_BASH bash)
+# Not System32's bash.exe: that is WSL, which has no view of this checkout's git.
+if(PC_BASH AND NOT PC_BASH MATCHES "[Ss]ystem32" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    execute_process(COMMAND "${PC_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/version.sh"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE _pc_version OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _pc_version_rc ERROR_QUIET)
+    if(_pc_version_rc EQUAL 0 AND _pc_version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+        set(_PC_VERSION_FILE "${CMAKE_CURRENT_BINARY_DIR}/pc_version.txt")
+        file(WRITE "${_PC_VERSION_FILE}" "${_pc_version}\n")
+    endif()
+endif()
+
+set(_PC_SETUP_ARGS "")
+if(PC_SETUP_HOST)
+    # PorscheChallenge.exe, never the game's PorscheChallenge_Recompiled name: the release checks refuse that name in
+    # a kit, and the launcher must not be mistaken for the game it builds into build-release/.
+    set(_PC_SETUP_ARGS EXE_NAME PorscheChallenge
+        ENABLE_SETUP_WIZARD CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c")
+endif()
+
 psxrecomp_add_game_runtime(psx-runtime
+    VERSION_FILE "${_PC_VERSION_FILE}"
     PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"
     # PGXP build flavour: keeps the precise projection through stores, reloads and corner copies.
     PGXP
     # ENABLE_NETPLAY_IF_PRESENT
     # NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"
-    # ENABLE_SETUP_WIZARD
+    # Setup launcher only: ENABLE_SETUP_WIZARD + CODEGEN_SETUP_SOURCES (set above, PC_SETUP_HOST).
+    ${_PC_SETUP_ARGS}
     WINDOW_TITLE "PorscheChallenge Recompiled"
     DEFAULT_GAME_CONFIG_PATH "game.toml"
     MAX_PLAYERS 2
@@ -67,7 +110,6 @@ psxrecomp_add_game_runtime(psx-runtime
     # Static overlay shard that `generate` builds from aot/overlays.json (linked only when present): the packed
     # game code (CAR.EXE, MENU.BIN, GAME.BIN) the loader-only static pass cannot see.
     GAME_OVERLAY_STATIC_C "${CMAKE_CURRENT_SOURCE_DIR}/generated/overlays_static.c"
-    # CODEGEN_SETUP_SOURCES — add with recomp-ui / wizard later
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_scene.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_detail.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_road.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_widescreen.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_controls.c"
 )
 

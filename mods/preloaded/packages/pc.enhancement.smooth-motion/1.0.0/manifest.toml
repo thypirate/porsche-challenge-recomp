@@ -3,7 +3,7 @@ id = "pc.enhancement.smooth-motion"
 version = "1.0.0"
 name = "Smooth Motion"
 author = "porsche-challenge-recomp"
-description = "Shows one in-between frame for every game frame in races (30 -> 60 fps), interpolating the track, cars and objects. The game itself still runs at 30 fps, with no added input lag. Two-player stays at 30 fps. OpenGL only. PC_60FPS=1 (or 0) overrides the choice for a test run."
+description = "Shows one in-between frame for every game frame in races (30 -> 60 fps), interpolating the track, cars and objects. The game itself still runs at 30 fps, with no added input lag. Two-player races too. OpenGL only. PC_60FPS=1 (or 0) overrides the choice for a test run."
 resolver = "declarative"
 save_compatibility = "shared"
 

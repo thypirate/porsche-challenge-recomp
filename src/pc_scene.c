@@ -131,9 +131,16 @@ static int cache_get(uint32_t addr, SrcV* out) {
 #define BIND_AGES 4u
 static uint64_t aged_tok(uint64_t tok, uint32_t age) { return mix(tok, 0xA6E0u + age) | 1u; }
 static int bind_live(const BindEnt* e) { return e->gen && (uint32_t)(s_gen - e->gen) < BIND_AGES; }
+/* Sixteen neighbouring words (one or two packets) stay together: scattered one by one over the 4 MB table, every
+ * vertex of a frame was a cache miss, stored and looked up (4 % of a two-player start). */
+static uint32_t hash_bind(uint32_t addr) {
+    const uint32_t w = (addr & 0x1FFFFFFFu) >> 2;
+    return ((w >> 4) * 2654435761u >> 20) * 16u + (w & 15u);
+}
+_Static_assert(BIND_SIZE == 4096u * 16u, "hash_bind");
 static void bind_word(uint32_t addr, uint32_t word, const SrcV* v) {
     if (!v->tok) return;
-    uint32_t h = hash_addr(addr, BIND_SIZE);
+    uint32_t h = hash_bind(addr);
     for (uint32_t n = 0; n < 64; n++, h = (h + 1) & (BIND_SIZE - 1)) {
         BindEnt* e = &s_bind[h];
         if (!bind_live(e) || e->addr == addr) {
@@ -146,7 +153,7 @@ static void bind_word(uint32_t addr, uint32_t word, const SrcV* v) {
 }
 static void bind(uint32_t addr, const SrcV* v) { bind_word(addr, psx_mod_read_word(addr), v); }
 static int bound(uint32_t addr, uint32_t word, SrcV* out) {
-    uint32_t h = hash_addr(addr, BIND_SIZE);
+    uint32_t h = hash_bind(addr);
     for (uint32_t n = 0; n < 64; n++, h = (h + 1) & (BIND_SIZE - 1)) {
         const BindEnt* e = &s_bind[h];
         if (!bind_live(e)) return 0;
@@ -736,6 +743,7 @@ typedef struct {
     uint64_t texture;          /* VRAM snapshot version, set on the render thread */
     uint32_t tok_verts, proj_verts, ambiguous, staged;
     uint8_t views; /* bit v: holds triangles of view v */
+    uint32_t ndv;              /* entries of dv in use */
     uint32_t n_check, n_set, n_semi, n_flat, n_breaks; /* material mix, and how often batching would break */
     uint16_t nsub_sources;
     SubSource sub_sources[SUB_SOURCE_CAP];
@@ -1683,7 +1691,8 @@ static void seal(Rec* r) {
         if (i && (m->semi >= 0 || !(m->flags & PSX_PRESENTATION_TEXTURED) ||
                   memcmp(m->clip, r->tris[i - 1].m.clip, sizeof m->clip))) r->n_breaks++;
     }
-    memset(r->dv, 0, sizeof r->dv);
+    if (r->ndv) memset(r->dv, 0, sizeof r->dv); /* 1 MB: only after a frame that used it */
+    r->ndv = s_nderiv;
     for (uint32_t i = 0; i < s_nderiv; i++) {
         uint32_t h = (uint32_t)(s_deriv[i].tok ^ (s_deriv[i].tok >> 32)) & (DERIV_CAP * 2 - 1);
         while (r->dv[h].tok && r->dv[h].tok != s_deriv[i].tok) h = (h + 1) & (DERIV_CAP * 2 - 1);
@@ -2685,31 +2694,39 @@ static void old_offset(const Rec* old, uint32_t hh, const Tri* t, float* dx, flo
  * corners. */
 #define OTRI_SIZE 65536u
 #define OTRI_DUP UINT32_MAX
-static struct { uint64_t key; uint32_t idx; } s_otri[OTRI_SIZE];
+static struct { uint64_t key; uint32_t idx, gen; } s_otri[OTRI_SIZE]; /* an entry counts when gen is s_otri_gen */
 static uint64_t s_otri_seq;
+static uint32_t s_otri_gen;
 static uint64_t tri_key(const Tri* t);
 static void otri_build(const Rec* old) {
     const uint64_t seq = atomic_load(&old->seq);
     if (seq == s_otri_seq) return;
     s_otri_seq = seq;
-    memset(s_otri, 0, sizeof s_otri);
+    if (!++s_otri_gen) { memset(s_otri, 0, sizeof s_otri); s_otri_gen = 1; }
     for (uint32_t i = 0; i < old->ntris; i++) {
         const Tri* t = &old->tris[i];
         if (t->ax != old->ax || t->ay != old->ay || t->proj != 7 || !t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
         const uint64_t k = tri_key(t);
         uint32_t h = (uint32_t)(k ^ (k >> 32)) & (OTRI_SIZE - 1);
-        for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].key && s_otri[h].key != k; n++) h = (h + 1) & (OTRI_SIZE - 1);
-        if (s_otri[h].key == k) s_otri[h].idx = OTRI_DUP;
-        else { s_otri[h].key = k; s_otri[h].idx = i; }
+        for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].gen == s_otri_gen && s_otri[h].key != k; n++) h = (h + 1) & (OTRI_SIZE - 1);
+        if (s_otri[h].gen == s_otri_gen) s_otri[h].idx = OTRI_DUP;
+        else { s_otri[h].key = k; s_otri[h].idx = i; s_otri[h].gen = s_otri_gen; }
     }
 }
 static const Tri* otri_find(const Rec* old, const Tri* t) {
     if (s_otri_seq != atomic_load(&old->seq) || !t->tok[0] || !t->tok[1] || !t->tok[2]) return NULL;
+    /* Asked again for each corner of a triangle: keep the last answer. */
+    static struct { uint64_t tok[3]; uint32_t gen; const Tri* found; } last;
+    if (last.gen == s_otri_gen && !memcmp(last.tok, t->tok, sizeof last.tok)) return last.found;
     const uint64_t k = tri_key(t);
     uint32_t h = (uint32_t)(k ^ (k >> 32)) & (OTRI_SIZE - 1);
-    for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].key; n++, h = (h + 1) & (OTRI_SIZE - 1))
-        if (s_otri[h].key == k) return s_otri[h].idx == OTRI_DUP ? NULL : &old->tris[s_otri[h].idx];
-    return NULL;
+    const Tri* found = NULL;
+    for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].gen == s_otri_gen; n++, h = (h + 1) & (OTRI_SIZE - 1))
+        if (s_otri[h].key == k) { found = s_otri[h].idx == OTRI_DUP ? NULL : &old->tris[s_otri[h].idx]; break; }
+    memcpy(last.tok, t->tok, sizeof last.tok);
+    last.gen = s_otri_gen;
+    last.found = found;
+    return found;
 }
 static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok, const P3* pn, int world, P3* q) {
     const Tri* ot = otri_find(old, t);
@@ -3274,9 +3291,10 @@ static int s_mark; /* debug (mod_cmd pc_scene mark1): 6x6 corner marker in in-be
 static struct { uint64_t frames, tris, no_map; } s_under;
 #define TRISET_BITS 16
 #define TRISET_SIZE (1u << TRISET_BITS)
-static uint64_t s_triset[TRISET_SIZE];
-static uint32_t s_triset_idx[TRISET_SIZE]; /* the newer frame's first triangle with that key */
+static struct { uint64_t key; uint32_t idx, gen; } s_triset[TRISET_SIZE]; /* idx: the newer frame's first triangle with that
+                                                                         * key; counts when gen is s_triset_gen */
 static uint64_t s_triset_seq;
+static uint32_t s_triset_gen;
 static uint64_t tri_key(const Tri* t) {
     uint64_t a = t->tok[0], b = t->tok[1], c = t->tok[2], s;
     if (a > b) { s = a; a = b; b = s; }
@@ -3289,22 +3307,24 @@ static void triset_build(const Rec* nw) {
     const uint64_t seq = atomic_load(&nw->seq);
     if (seq == s_triset_seq) return;
     s_triset_seq = seq;
-    memset(s_triset, 0, sizeof s_triset);
+    if (!++s_triset_gen) { memset(s_triset, 0, sizeof s_triset); s_triset_gen = 1; }
     for (uint32_t i = 0; i < nw->ntris; i++) {
         const Tri* t = &nw->tris[i];
         if (!t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
         const uint64_t k = tri_key(t);
         uint32_t h = (uint32_t)k & (TRISET_SIZE - 1);
-        for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h] && s_triset[h] != k; probe++)
+        for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h].gen == s_triset_gen && s_triset[h].key != k; probe++)
             h = (h + 1) & (TRISET_SIZE - 1);
-        if (!s_triset[h]) s_triset_idx[h] = i;
-        s_triset[h] = k;
+        if (s_triset[h].gen == s_triset_gen) continue;
+        s_triset[h].key = k;
+        s_triset[h].idx = i;
+        s_triset[h].gen = s_triset_gen;
     }
 }
 static uint32_t triset_find(uint64_t k) { /* the newer frame's index, UINT32_MAX: none */
     uint32_t h = (uint32_t)k & (TRISET_SIZE - 1);
-    for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h]; probe++) {
-        if (s_triset[h] == k) return s_triset_idx[h];
+    for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h].gen == s_triset_gen; probe++) {
+        if (s_triset[h].key == k) return s_triset[h].idx;
         h = (h + 1) & (TRISET_SIZE - 1);
     }
     return UINT32_MAX;

@@ -366,7 +366,7 @@ static void sxy_store(struct CPUState* cpu, uint32_t a, int rtps) {
     const uint32_t k = rt - 12;
     const uint32_t addr = cpu->gpr[rs] + (uint32_t)(int32_t)(int16_t)(w & 0xFFFFu);
     /* The HUD's rings and needle go through the GTE too: no tag, drawn as the newer frame has it (PC_HUD_LO). */
-    if (addr >= 0x800AD000u && addr < 0x800B2000u) { s_pcs.hud++; return; }
+    if (addr >= 0x800AD04Cu && addr < 0x800B277Cu) { s_pcs.hud++; return; }
     uint64_t base = mix(0x50C0u, s_inst);
     /* The object renderer 0x8003858C draws every roadside object in its own loop (one entry for all of them): the
      * object is its record s1 (0x800B280C table) and its sprite index s5, at every store; without them identical
@@ -780,10 +780,14 @@ static void clip_of(Tri* t) {
     t->m.clip[3] = (int16_t)(((s_e4 >> 10) & 0x1FF) - t->ay);
 }
 /* Porsche: the race HUD's packets (position, time, checkpoint, laps, map, rev counter, gear; OT rank 2046) live in
- * 0x800AD000..0x800B2000 (sky 0x800B2700 and the panorama 0x801AA1xx are outside: those move with the camera). The
- * HUD changes by steps (digits, the needle), so pairing its pieces by look moved one digit onto another. */
-#define PC_HUD_LO 0x800AD000u
-#define PC_HUD_HI 0x800B2000u
+ * 0x800AD04C..0x800B277C, the game's 2D packet pool up to the sky's packets (0x800B277C; the sky and the panorama
+ * 0x801AA1xx move with the camera). The HUD changes by steps (digits, the needle), so pairing its pieces by look moved
+ * one digit onto another. The attract demo's logo fills the pool to about 0x800B2580: with the range ending at
+ * 0x800B2000 its last piece was HUD in one buffer (0x800B1FDC) and moved with the scenery in the other (0x800B2004),
+ * jumping sideways in every second in-between (recording 2026-12-19 18-21, 364 of 2048 frames). Below the pool are the
+ * race start wipe's three black rectangles (0x800ACFEC..0x800AD04C), which move between frames together. */
+#define PC_HUD_LO 0x800AD04Cu
+#define PC_HUD_HI 0x800B277Cu
 static uint32_t s_pkt_addr; /* the packet being walked (ot_dma) */
 static Tri* new_tri(void) {
     if (!s_fill || s_fill->ntris >= MAX_TRIS) {

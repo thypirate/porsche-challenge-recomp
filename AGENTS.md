@@ -13,7 +13,8 @@ submodule on the owner's fork `thypirate/psxrecomp`, branch `feat/input-schedule
 packaging work, but they use another engine: none of their addresses or byte patterns apply here.
 
 The boot EXE is a loader; the game's code (`\SRC\CAR.EXE`, `MENU.BIN`, `GAME.BIN`) is compressed on the disc and
-unpacked into RAM at run time. See "Packed game code" in `CLAUDE.md`.
+unpacked into RAM at run time. `generate` recompiles it ahead of time. See "Packed game code" and "Feature code and
+hooks" in `CLAUDE.md`.
 
 `psxrecomp/AGENTS.md` belongs to the upstream framework author; its Beads database, `F:/` paths and build rules do
 not apply here. The engineering rules in `psxrecomp/CLAUDE.md` do apply.

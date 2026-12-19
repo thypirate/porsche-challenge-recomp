@@ -18,7 +18,7 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
   time and recompiled, so almost all of it runs as native code.
 - **Tested**: all 12 practice tracks (normal, long and interactive), a championship race, time trial, two-player and
   the attract demo.
-- **Next**: button remapping, then the first release.
+- **Next**: a full release playtest, then the first release.
 
 # Features
 
@@ -29,7 +29,10 @@ they were.
   game itself still runs at its original speed. Two-player split screen included.
 - **Widescreen**: 16:9 or 21:9 in races, with the sky, scenery and track filling the extra width. Two-player
   split screen goes wide too, with the line between the two views running the full width.
-- **Far view**: the track and scenery are drawn about twice as far ahead.
+- **Far view**: the track and scenery are drawn about twice as far ahead, in the attract demo too.
+- **No road gaps**: the original sometimes left out a piece of road next to the car, which showed as white lines or
+  frozen streaks in the bumper camera. It is now drawn. A rare gap can remain when the car is sideways or goes the
+  wrong way.
 - **Full car detail**: every car is drawn with its full model, with wheels and lights at any distance, and no car
   disappears when many are on screen.
 - **Steady geometry (PGXP)**: roads, walls and scenery no longer wobble or show cracks between polygons, and
@@ -38,7 +41,8 @@ they were.
   coarse grain, and a light sharpen and colour polish on 3D only. The HUD, menus and movies keep their original
   pixels. Vivid, Cinematic and Crisp presets are also available.
 - **Analog controls**: with a gamepad, the right trigger is the throttle and the left trigger the brake, both
-  pressure-sensitive, and the left stick steers.
+  pressure-sensitive, and the left stick steers. Clicking the right stick (R3) changes the camera.
+- **Button remapping**: keyboard and gamepad buttons can be changed on the launcher's Controller page.
 
 |           |                              |
 | --------- | ---------------------------- |
@@ -90,6 +94,9 @@ porsche-challenge-recomp/
 ├── game.toml, game_options.toml   title config: disc identity, video defaults, options
 ├── symbols.toml, psx_symbols.h    names of identified game routines and addresses
 ├── seeds/, codegen_setup.*        recompiler inputs (function entry points)
+├── aot/                           how the game's packed code is unpacked and recompiled at build time
+├── src/                           this port's own code: 60 fps, view and car detail, road gaps, widescreen, controls
+├── shaders/                       look presets
 ├── catalog_identity.json, disc_probe.json, .recomp.json   disc identity from the scaffold's probe
 ├── mods/preloaded/                option packages, one per feature (Mods page in the launcher)
 ├── assets/                        the app icon and the README screenshot

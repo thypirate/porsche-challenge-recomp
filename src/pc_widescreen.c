@@ -150,8 +150,15 @@ static void widen_sky(uint32_t q) {
     for (int k = 0; k < 4; k += 2) { /* edge k (left) -> k + 1 (right); k 0 is the top edge, 2 the bottom */
         const int y0 = sy(w[k]), y1 = sy(w[k + 1]);
         int yl = y0 - (y1 - y0) * m / PC_SKY_W, yr = y1 + (y1 - y0) * m / PC_SKY_W;
-        if (h->valid && h->found[0]) yl = k ? h->bottom[0] : h->top[0];
-        if (h->valid && h->found[1]) yr = k ? h->bottom[1] : h->top[1];
+        /* The hill height at a wide edge only ever extends the sky: the bottom edge never rises above the game's own
+         * line carried out to that edge, the top never drops below it. A straight edge between two such ends then
+         * covers at least what the game's quad covered across the 4:3 part. Raised by a hill high at one wide edge,
+         * the bottom edge left a band above the horizon that nothing drew; the game never clears its frame, so each
+         * buffer showed its own old pixels there (the "time up / game over" banner, a far hillside) and the band
+         * flickered at 30 Hz on the retry-race screen (Stuttgart, user recording 2026-12-16 15-52; reproduced
+         * 2026-12-17). */
+        if (h->valid && h->found[0]) yl = k ? (h->bottom[0] > yl ? h->bottom[0] : yl) : (h->top[0] < yl ? h->top[0] : yl);
+        if (h->valid && h->found[1]) yr = k ? (h->bottom[1] > yr ? h->bottom[1] : yr) : (h->top[1] < yr ? h->top[1] : yr);
         o[k] = xy(left - m, yl);
         o[k + 1] = xy(left + PC_SKY_W + m, yr);
     }

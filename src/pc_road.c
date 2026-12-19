@@ -11,7 +11,15 @@
  *
  * Fix: where the game is about to drop such a quad, test its true position against the view (clipped in homogeneous
  * coordinates, so corners behind the camera count correctly) and keep it when it can be seen. The game's own splitter
- * then draws it, and splits a piece that still crosses the camera plane once more than it used to. */
+ * then draws it, and splits a piece that still crosses the camera plane once more than it used to.
+ *
+ * Tyre marks (0x80036E5C, records at 0x800BC20C) have the same fault: a piece of a mark is dropped whole when one of
+ * its ends is too close to the camera, so behind a fast car the marks blinked. A piece is now cut there instead.
+ *
+ * Splitter packets. The splitter takes its packets from two pools, 700 quads (0x8009F064) and 160 triangles
+ * (0x8009C864) per frame for both views, and drops every piece once they are full. With two players side by side the
+ * first view can use up the quads: the second one then shows sky in place of the ground around its car (seen in the
+ * original 4:3 picture too; a wide view needs more pieces). With 8 MB of RAM the pools move there, with more room. */
 #include "cpu_state.h"
 #include "mod_plugins.h"
 #include <stdint.h>
@@ -23,6 +31,8 @@
 #define REG_V0 2
 #define REG_A0 4
 #define REG_A1 5
+#define REG_A2 6
+#define REG_S0 16
 #define REG_S3 19
 #define REG_S4 20
 #define REG_S5 21
@@ -159,15 +169,93 @@ static void split_again(struct CPUState* cpu, uint32_t a) {
     s_splits++;
 }
 
+/* Tyre marks. A piece is a flat quad: corners 0 and 1 at one end (record + 16, + 24), 2 and 3 at the other (+ 32,
+ * + 40). The GTE flags a corner nearer than H / 2 and the game then skips the piece. Just before the RTPT (corners
+ * 0..2) and the RTPS (3), a corner that near moves along its side of the piece to the nearest depth the GTE takes,
+ * which is below the bottom of the screen. Both corners of a side that near: dropped, as before. */
+static int s_marks = 1; /* PC_MARKS=0 */
+static uint64_t s_mark_cuts;
+static void mark_corner(struct CPUState* cpu, uint32_t rec, int k, int slot) {
+    static const int other[4] = {2, 3, 0, 1};
+    const uint32_t v = rec + 16u + (uint32_t)k * 8u, w = rec + 16u + (uint32_t)other[k] * 8u;
+    const double zmin = (uint16_t)cpu->gte_ctrl[26] / 2 + 4;
+    const double z = corner(cpu, v).z, zo = corner(cpu, w).z;
+    if (z >= zmin || zo < zmin + 1) return;
+    const double t = (zmin - z) / (zo - z);
+    int c[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        const int p = (int16_t)psx_mod_read_half(v + i * 2u), q = (int16_t)psx_mod_read_half(w + i * 2u);
+        c[i] = (int)(p + (q - p) * t);
+    }
+    cpu->gte_data[slot * 2] = (uint32_t)(uint16_t)c[0] | (uint32_t)(uint16_t)c[1] << 16;
+    cpu->gte_data[slot * 2 + 1] = (uint32_t)(int32_t)(int16_t)c[2];
+    s_mark_cuts++;
+}
+static void mark_rtpt(struct CPUState* cpu, uint32_t a) { /* 0x80036F40, a2 = the record */
+    (void)a;
+    if (s_marks) for (int k = 0; k < 3; k++) mark_corner(cpu, cpu->gpr[REG_A2], k, k);
+}
+static void mark_rtps(struct CPUState* cpu, uint32_t a) { /* 0x80036FE8 */
+    (void)a;
+    if (s_marks) mark_corner(cpu, cpu->gpr[REG_A2], 3, 0);
+}
+
+/* Splitter pools. A packet's address is base + (buffer * size + count) * packet size, worked out at the splitter's entry
+ * (s0: quads, s5: triangles) and for s0 again after a recursive call. The game sets the length and the command byte of
+ * every packet once, at load; here each packet gets them when it is taken. */
+#define PC_POOL_BUF 0x800D4706u   /* s16: the buffer being built */
+#define PC_POOL_TRIS 0x8005D2E0u  /* s32: triangles taken this frame */
+#define PC_POOL_QUADS 0x8005D2E4u /* s32: quads taken this frame */
+#define PC_POOL_BASE 0x80780000u  /* above the car copies (from 0x80200000 up), below the split line (0x807FFF00) */
+#define PC_MAX_QUADS 2800u
+#define PC_MAX_TRIS 2048u
+#define PC_POOL_TRI_BASE (PC_POOL_BASE + 2u * PC_MAX_QUADS * 40u)
+int psx_ram_8mb_active(void); /* runtime (psx_memory.h) */
+static int s_pool = 1; /* PC_POOL=0 */
+static uint32_t s_top_quads, s_top_tris;
+static uint32_t pool_packet(int tri) {
+    const uint32_t buf = psx_mod_read_half(PC_POOL_BUF) & 1u;
+    return tri ? PC_POOL_TRI_BASE + (buf * PC_MAX_TRIS + psx_mod_read_word(PC_POOL_TRIS)) * 32u
+               : PC_POOL_BASE + (buf * PC_MAX_QUADS + psx_mod_read_word(PC_POOL_QUADS)) * 40u;
+}
+static int pool_on(void) { return s_pool && psx_ram_8mb_active(); }
+/* 0x800228A4 lui a1,0x800A and 0x80023504 lw t1,0xB8(sp): s0 is set. 0x800228F8 lbu v1,0x25(s4): s5 is set. */
+static void pool_quad(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (pool_on()) cpu->gpr[REG_S0] = pool_packet(0);
+}
+static void pool_tri(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (pool_on()) cpu->gpr[REG_S5] = pool_packet(1);
+}
+/* 0x800231C4 slti v0,v0,699 (packet s0) and 0x80022ADC slti v0,v0,159 (packet s5): v0 = the count. A packet from the
+ * game's own pool (a frame begun before the switch) keeps the game's limit. */
+static void pool_take(struct CPUState* cpu, uint32_t a) {
+    const int tri = a == 0x80022ADCu;
+    const uint32_t n = cpu->gpr[REG_V0], p = cpu->gpr[tri ? REG_S5 : REG_S0];
+    if (!pool_on() || p < PC_POOL_BASE) return;
+    uint32_t* top = tri ? &s_top_tris : &s_top_quads;
+    if (n + 1u > *top) *top = n + 1u;
+    if (n + 1u >= (tri ? PC_MAX_TRIS : PC_MAX_QUADS)) return; /* full: the game's test fails as well */
+    psx_mod_write_byte(p + 3u, tri ? 7u : 9u);
+    psx_mod_write_byte(p + 7u, tri ? 0x24u : 0x2Cu);
+    cpu->gpr[REG_V0] = 0;
+}
+
 static int command(const char* args, char* reply, int cap) {
-    if (args && !strcmp(args, "reset")) s_tested = s_kept = s_refaced = s_splits = 0;
-    return snprintf(reply, (size_t)cap, "{\"keep\":%d,\"tested\":%llu,\"kept\":%llu,\"refaced\":%llu,\"splits\":%llu}", s_keep,
-                    (unsigned long long)s_tested, (unsigned long long)s_kept, (unsigned long long)s_refaced, (unsigned long long)s_splits);
+    if (args && !strcmp(args, "reset")) s_tested = s_kept = s_refaced = s_splits = s_mark_cuts = s_top_quads = s_top_tris = 0;
+    return snprintf(reply, (size_t)cap, "{\"keep\":%d,\"tested\":%llu,\"kept\":%llu,\"refaced\":%llu,\"splits\":%llu,\"marks\":%llu,\"top_quads\":%u,\"top_tris\":%u}", s_keep,
+                    (unsigned long long)s_tested, (unsigned long long)s_kept, (unsigned long long)s_refaced, (unsigned long long)s_splits,
+                    (unsigned long long)s_mark_cuts, s_top_quads, s_top_tris);
 }
 
 PSX_MOD_CONSTRUCTOR(pc_register_road) {
     const char *k = getenv("PC_ROAD_KEEP"), *p = getenv("PC_ROAD_SPLIT"), *f = getenv("PC_ROAD_FACE");
     if (k) s_keep = k[0] != '0';
+    const char* m = getenv("PC_MARKS");
+    if (m) s_marks = m[0] != '0';
+    const char* o = getenv("PC_POOL");
+    if (o) s_pool = o[0] != '0';
     if (p) s_split = p[0] != '0';
     if (f) s_face = f[0] != '0';
     (void)psx_mod_register_command("pc_road", command);
@@ -179,5 +267,12 @@ PSX_MOD_CONSTRUCTOR(pc_register_road) {
     (void)psx_mod_register_instruction_plugin(ID, 0x800232C4u, 0x28420002u, split_again); /* slti v0,v0,2 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80045E38u, 0x03A01021u, stack_switch); /* addu v0,sp,zr */
     (void)psx_mod_register_instruction_plugin(ID, 0x800226B8u, 0x27BDFF08u, split_entry); /* addiu sp,-0xF8 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80036F40u, 0x4A280030u, mark_rtpt); /* RTPT */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80036FE8u, 0x4A180001u, mark_rtps); /* RTPS */
     (void)psx_mod_register_instruction_plugin(ID, 0x800234B8u, 0x3C03800Du, split_return); /* lui v1,0x800D */
+    (void)psx_mod_register_instruction_plugin(ID, 0x800228A4u, 0x3C05800Au, pool_quad); /* lui a1,0x800A */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80023504u, 0x8FA900B8u, pool_quad); /* lw t1,0xB8(sp) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x800228F8u, 0x92830025u, pool_tri);  /* lbu v1,0x25(s4) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x800231C4u, 0x284202BBu, pool_take); /* slti v0,v0,699 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80022ADCu, 0x2842009Fu, pool_take); /* slti v0,v0,159 */
 }

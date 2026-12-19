@@ -6,19 +6,19 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
 [psxrecomp](https://github.com/mstan/psxrecomp), using the fork
 [thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
 
-> [!WARNING]
-> **Work in progress.** This is an unofficial port and there is no release yet. The game builds, runs natively and
-> plays, but it has not had a full release playtest. You need your own copy of the game, which is not included.
-> A BIOS dump of your own console is recommended; without one the free OpenBIOS is used.
+> [!NOTE]
+> Unofficial port. **The game is playable.** The first release is being prepared. You need your own copy of the game,
+> which is not included. A BIOS dump of your own console is recommended; without one the free OpenBIOS is used.
 
 # Status
 
+- **Playable** on Windows, in one-player and two-player races.
 - **Disc**: USA (SCUS-94187). The build checks the dump's checksum and refuses other versions.
 - **Runs natively**: the game's packed code (`CAR.EXE`, `MENU.BIN`, `GAME.BIN`) is unpacked from your disc at build
   time and recompiled, so almost all of it runs as native code.
 - **Tested**: all 12 practice tracks (normal, long and interactive), a championship race, time trial, two-player and
   the attract demo.
-- **Next**: a full release playtest, then the first release.
+- **Next**: the first release (0.1.0).
 
 # Features
 
@@ -60,8 +60,23 @@ You need:
 - **Recommended: an SCPH-1001 BIOS** dumped from your own console. Without one, the bundled
   [OpenBIOS](https://github.com/grumpycoders/pcsx-redux) (a free PS1 BIOS) is used.
 
-There is no release yet. Releases will be **build kits**, not the game: the source plus a launcher that builds the
-game on your computer from your own disc. A kit holds no game code, disc data or Sony BIOS.
+- Windows 10 or later (64-bit) and about 3 GB of free disk space. Linux and macOS kits are planned but untested for
+  this game.
+
+There is no release yet. Releases will be **build kits** on the [Releases](../../releases) page (on Windows,
+`PorscheChallenge-vX.Y.Z-windows-x64-build-kit.zip`). A kit is not the game: it is the source plus a launcher that
+builds the game on your computer from your own disc. A kit holds no game code, disc data or Sony BIOS.
+
+1. Extract the kit to a short folder, such as `C:\Porsche`.
+2. Double-click **`PorscheChallenge.exe`**. The first time, it downloads the build tools once (about 200 MB, with their
+   own Python).
+3. Press **Browse** and pick your disc's `.cue` file. A BIOS is optional.
+4. Press **Generate & rebuild**. It checks the disc and builds the game in a few minutes, then starts it.
+5. To play again, double-click `PorscheChallenge.exe`.
+
+A disc that is not the expected dump stops the build and changes nothing. `Build_From_Disc.cmd` in the kit does the
+same build from a console window (it needs Python, or uses the one the setup installed). `BUILD_FROM_DISC.txt` in
+the kit has the details, and the Linux and macOS steps.
 
 # Build from source
 
@@ -100,8 +115,10 @@ porsche-challenge-recomp/
 ├── catalog_identity.json, disc_probe.json, .recomp.json   disc identity from the scaffold's probe
 ├── mods/preloaded/                option packages, one per feature (Mods page in the launcher)
 ├── assets/                        the app icon and the README screenshot
-├── packaging/                     release recipe and player instructions
-├── scripts/                       packaging scripts
+├── packaging/                     build kit scripts and player instructions
+├── scripts/                       release, test and packaging scripts
+├── docs/RELEASING.md              how releases are made
+├── CHANGELOG.md                   what changed in each version
 ├── tools/                         symbol sync
 ├── psxrecomp/                     the framework (submodule: thypirate/psxrecomp fork)
 ├── recomp-ui/                     the launcher (submodule: thypirate/recomp-ui fork)

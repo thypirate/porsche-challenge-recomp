@@ -26,7 +26,14 @@
  * (0x800358D8..0x80035908, both offset by the sky's y origin). A straight extension of that edge can cut above a
  * dipping hill in the revealed band and leave a gap under the sky. So at the routine's exit (0x8003590C) the same
  * search runs at x = -m and x = 512 + m over the same hill packets, and the widened corners use the hill height
- * found there. Where no hill quad reaches that far, the straight extension stays. */
+ * found there. Where no hill quad reaches that far, the straight extension stays.
+ *
+ * Sky flicker. The routine skips hills out of view and leaves their old packets in place, one set per display buffer.
+ * The search at the wide edges read those too, found two different heights, and the whole gradient moved up and down by
+ * 3 to 7 rows from one drawn frame to the next (USA and Stuttgart, recording 2026-12-19 19-23: sky colours changing by
+ * about 10 levels in a 4-frame cycle). Only hill packets linked into this frame's ordering table count now. A corner
+ * moved by the search also gets the colour the game's own gradient has at its place, so the colours of the 4:3 part
+ * stay the game's; its original colours are kept in the 8 MB RAM, next to the packet's copy. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,6 +67,7 @@ static void side_fill_activate(void) {
 #define PC_MIRROR 0x8005D2C0u /* nonzero: mirror mode, screen x flipped as 0x1FF - x after projection */
 #define REG_A0 4
 #define REG_A1 5
+#define REG_S2 18
 #define REG_S3 19
 #define REG_S4 20
 #define REG_S5 21
@@ -201,9 +209,48 @@ static int16_t sx(uint32_t w) { return (int16_t)(w & 0xFFFFu); }
 static int16_t sy(uint32_t w) { return (int16_t)(w >> 16); }
 static uint32_t xy(int x, int y) { return ((uint32_t)(uint16_t)y << 16) | (uint16_t)x; }
 
+/* A corner moved off the game's own edge takes the colour the game's gradient has there, so the gradient on screen
+ * stays the game's: without it, every change of hill at a wide edge shifted the whole sky's colours. The game writes
+ * the colours once, at the track load, so the originals are kept in guest memory beside the split-line packets (a
+ * savestate then holds both): magic, the game's 4 colour words, and ours as a check. */
+#define PC_SKY_KEEP 0x807FFF80u /* 4 packets x 0x20: magic, top colour, bottom colour, our 4 colours */
+#define PC_SKY_MAGIC 0x53435950u
+static void sky_colours(uint32_t q, uint32_t index, uint32_t c[4]) { /* the game's own colours of this packet */
+    const uint32_t k = PC_SKY_KEEP + index * 0x20u;
+    for (uint32_t i = 0; i < 4; i++) c[i] = psx_mod_read_word(q + 4u + 8u * i);
+    if (!psx_ram_8mb_active() || psx_mod_read_word(k) != PC_SKY_MAGIC) return;
+    for (uint32_t i = 0; i < 4; i++)
+        if (c[i] != psx_mod_read_word(k + 12u + 4u * i)) return; /* the game wrote new ones */
+    const uint32_t top = psx_mod_read_word(k + 4u), bottom = psx_mod_read_word(k + 8u);
+    c[0] = top;
+    c[1] = (c[1] & 0xFF000000u) | (top & 0xFFFFFFu);
+    c[2] = (c[2] & 0xFF000000u) | (bottom & 0xFFFFFFu);
+    c[3] = (c[3] & 0xFF000000u) | (bottom & 0xFFFFFFu);
+}
+/* The colour at row y of the gradient running from top (row y0) to bottom (row y1). */
+static uint32_t sky_colour(uint32_t top, uint32_t bottom, int y0, int y1, int y) {
+    uint32_t out = 0;
+    if (y1 == y0) return top & 0xFFFFFFu;
+    for (int s = 0; s < 24; s += 8) {
+        const int a = (int)(top >> s & 0xFFu), b = (int)(bottom >> s & 0xFFu);
+        const int v = (int)((float)a + (float)(b - a) * (float)(y - y0) / (float)(y1 - y0) + 0.5f);
+        out |= (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v) << s;
+    }
+    return out;
+}
+
 static void widen_sky(uint32_t q) {
     const int m = (int)psx_mod_widescreen_x_margin();
-    if (m <= 0 || q < PC_SKY_PACKETS || q >= PC_SKY_PACKETS + 4u * 0x24u || (q - PC_SKY_PACKETS) % 0x24u) return;
+    if (q < PC_SKY_PACKETS || q >= PC_SKY_PACKETS + 4u * 0x24u || (q - PC_SKY_PACKETS) % 0x24u) return;
+    if (m <= 0) { /* back to 4:3: the game's own colours again */
+        const uint32_t index = (q - PC_SKY_PACKETS) / 0x24u, keep = PC_SKY_KEEP + index * 0x20u;
+        uint32_t c[4];
+        if (!psx_ram_8mb_active() || psx_mod_read_word(keep) != PC_SKY_MAGIC) return;
+        sky_colours(q, index, c);
+        for (uint32_t k = 0; k < 4; k++) psx_mod_write_word(q + 4u + 8u * k, c[k]);
+        psx_mod_write_word(keep, 0);
+        return;
+    }
     const uint32_t view = (q - PC_SKY_PACKETS) / 0x24u % 2u, buf = (q - PC_SKY_PACKETS) / 0x48u;
     uint32_t w[4];
     for (int k = 0; k < 4; k++) w[k] = psx_mod_read_word(q + 8u + 8u * (uint32_t)k); /* xy0..xy3 */
@@ -214,10 +261,14 @@ static void widen_sky(uint32_t q) {
     if (sx(w[2]) != left || sx(w[1]) != left + PC_SKY_W || sx(w[3]) != left + PC_SKY_W) return;
     memcpy(e->orig, w, sizeof w);
     uint32_t o[4];
-    HillEdge* h = &s_hill[(q - PC_SKY_PACKETS) / 0x24u];
+    const uint32_t index = (q - PC_SKY_PACKETS) / 0x24u;
+    HillEdge* h = &s_hill[index];
+    int ext[4]; /* the game's edges carried straight out to the wide edges */
     for (int k = 0; k < 4; k += 2) { /* edge k (left) -> k + 1 (right); k 0 is the top edge, 2 the bottom */
         const int y0 = sy(w[k]), y1 = sy(w[k + 1]);
         int yl = y0 - (y1 - y0) * m / PC_SKY_W, yr = y1 + (y1 - y0) * m / PC_SKY_W;
+        ext[k] = yl;
+        ext[k + 1] = yr;
         /* The hill height at a wide edge only ever extends the sky: the bottom edge never rises above the game's own
          * line carried out to that edge, the top never drops below it. A straight edge between two such ends then
          * covers at least what the game's quad covered across the 4:3 part. Raised by a hill high at one wide edge,
@@ -231,6 +282,21 @@ static void widen_sky(uint32_t q) {
         o[k + 1] = xy(left + PC_SKY_W + m, yr);
     }
     h->valid = 0;
+    if (psx_ram_8mb_active()) {
+        uint32_t c[4];
+        const uint32_t keep = PC_SKY_KEEP + index * 0x20u;
+        sky_colours(q, index, c);
+        if (!((c[0] ^ c[1]) & 0xFFFFFFu) && !((c[2] ^ c[3]) & 0xFFFFFFu)) { /* the same left and right, as the game has it */
+            psx_mod_write_word(keep, PC_SKY_MAGIC);
+            psx_mod_write_word(keep + 4u, c[0]);
+            psx_mod_write_word(keep + 8u, c[2]);
+            for (int k = 0; k < 4; k++) {
+                const uint32_t v = (c[k] & 0xFF000000u) | sky_colour(c[0], c[2], ext[k & 1], ext[2 + (k & 1)], sy(o[k]));
+                psx_mod_write_word(q + 4u + 8u * (uint32_t)k, v);
+                psx_mod_write_word(keep + 12u + 4u * (uint32_t)k, v);
+            }
+        }
+    }
     for (int k = 0; k < 4; k++) psx_mod_write_word(q + 8u + 8u * (uint32_t)k, o[k]);
     memcpy(e->ours, o, sizeof o);
     e->valid = 1;
@@ -268,11 +334,23 @@ static void hills_end(struct CPUState* cpu, uint32_t a) {
     const uint32_t base = psx_mod_read_word(rec + 0x2Cu) + count * third * 0x28u;
     if (count == 0u || count > 512u || (base & 0x1F000003u) || (base & 0x00FFFFFFu) + count * 0x28u > 0x800000u) return;
     const int y0 = (int)cpu->gpr[REG_S5], mirror = psx_mod_read_word(PC_MIRROR) != 0u;
+    /* Only the hills queued in this frame: from the ordering-table entry ($s2) down the links, the record's triangles
+     * (+0x0C of 0x18 bytes from +0x14) first, then its quads. */
+    static uint32_t drawn[512];
+    uint32_t drawn_n = 0;
+    const uint32_t tris = psx_mod_read_word(rec + 0x0Cu), tri0 = (psx_mod_read_word(rec + 0x14u) + tris * third * 0x18u) & 0x00FFFFFFu;
+    uint32_t link = psx_mod_read_word(cpu->gpr[REG_S2]) & 0x00FFFFFFu;
+    for (uint32_t steps = 0; steps < count + tris; steps++) {
+        if (link - (base & 0x00FFFFFFu) < count * 0x28u) drawn[drawn_n++] = link | 0x80000000u;
+        else if (link - tri0 >= tris * 0x18u) break;
+        if (drawn_n == 512u) break;
+        link = psx_mod_read_word(link | 0x80000000u) & 0x00FFFFFFu;
+    }
     for (int e = 0; e < 2; e++) {
         const int X = e ? PC_SKY_W + m : -m;
         int best = 0, by = 0, found = 0;
-        for (uint32_t i = 0; i < count; i++) {
-            const uint32_t pa = base + i * 0x28u, w1 = psx_mod_read_word(pa + 0x10u), w3 = psx_mod_read_word(pa + 0x20u);
+        for (uint32_t i = 0; i < drawn_n; i++) {
+            const uint32_t pa = drawn[i], w1 = psx_mod_read_word(pa + 0x10u), w3 = psx_mod_read_word(pa + 0x20u);
             /* corner 1 then 3; mirror mode reads them the other way round, as the game does */
             const int xa = mirror ? sx(w3) : sx(w1), ya = mirror ? sy(w3) : sy(w1);
             const int xb = mirror ? sx(w1) : sx(w3), yb = mirror ? sy(w1) : sy(w3);

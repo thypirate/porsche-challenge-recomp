@@ -4688,6 +4688,12 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     o->vertices[k].x = qx + (nx - qx) * (float)alpha + (float)ox;
                     o->vertices[k].y = qy + (ny - qy) * (float)alpha + (float)y;
                     how[k] = 'H';
+                    /* The sky: pc_widescreen sets a moved corner's colour with its place, so both go half way. */
+                    if (sq && !shadow)
+                        for (int c = 0; c < 3; c++) {
+                            const float nc = (float)(t->rgb[k] >> (8 * c) & 0xFFu), qc = (float)(q->rgb[k] >> (8 * c) & 0xFFu);
+                            if (nc > 0.0f) o->vertices[k].color[c] *= (qc + (nc - qc) * (float)alpha) / nc;
+                        }
                 }
                 paired = 1;
                 s_pv.paired++;

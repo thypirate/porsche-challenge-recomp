@@ -7,8 +7,10 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
 [thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
 
 > [!NOTE]
-> Unofficial port. **The game is playable.** The first release is being prepared. You need your own copy of the game,
-> which is not included. A BIOS dump of your own console is recommended; without one the free OpenBIOS is used.
+> Unofficial port (latest release:
+> [v0.1.0](https://github.com/thypirate/porsche-challenge-recomp/releases/tag/v0.1.0)). **The game is playable.** You need
+> your own copy of the game, which is not included. A BIOS dump of your own console is recommended; without one the
+> free OpenBIOS is used.
 
 # Status
 
@@ -18,7 +20,7 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
   time and recompiled, so almost all of it runs as native code.
 - **Tested**: all 12 practice tracks (normal, long and interactive), a championship race, time trial, two-player and
   the attract demo.
-- **Next**: the first release (0.1.0).
+- **Released**: [v0.1.0](../../releases/tag/v0.1.0), build kits for Windows, Linux and macOS.
 
 # Features
 
@@ -60,10 +62,10 @@ You need:
 - **Recommended: an SCPH-1001 BIOS** dumped from your own console. Without one, the bundled
   [OpenBIOS](https://github.com/grumpycoders/pcsx-redux) (a free PS1 BIOS) is used.
 
-- Windows 10 or later (64-bit) and about 3 GB of free disk space. Linux and macOS kits are planned but untested for
+- Windows 10 or later (64-bit) and about 3 GB of free disk space. Linux and macOS kits exist but are untested for
   this game.
 
-There is no release yet. Releases will be **build kits** on the [Releases](../../releases) page (on Windows,
+Get the newest **build kit** from the [Releases](../../releases) page (on Windows,
 `PorscheChallenge-vX.Y.Z-windows-x64-build-kit.zip`). A kit is not the game: it is the source plus a launcher that
 builds the game on your computer from your own disc. A kit holds no game code, disc data or Sony BIOS.
 

@@ -33,6 +33,7 @@
 
 #include "cpu_state.h"
 #include "gpu.h"
+#include "gpu_render.h"
 #include "mod_memory.h"
 #include "mod_plugins.h"
 
@@ -67,10 +68,31 @@ static void side_fill_activate(void) {
 #define REG_FP 30
 #define PC_SKY_W 512
 #define PC_PLAYERS 0x800D4977u
+#define PC_OVERLAY 0x8005E988u /* the loaded code file: 2 GAME.BIN */
+#define PC_PHASE 0x800CC2E8u   /* s8: 1 countdown, 0 racing, -1 over */
+#define PC_TICK 0x8009BABCu
+#define PC_LOAD_ROWS 480       /* both display buffers (y 0 and 240) */
 
 static int two_players(void) {
     return ((psx_mod_read_word(PC_PLAYERS & ~3u) >> ((PC_PLAYERS & 3u) * 8)) & 0xFFu) == 2u;
 }
+/* Track loading. The loading screen is a 4:3 picture drawn while GAME.BIN is already resident (loading(): word 2, race
+ * phase 0, race tick 0; 382 of 382 load frames), so it counted as a race: it was shown wide, and both margins kept the
+ * last race's or demo's picture, a different one per display buffer, flickering (recording 2026-12-19 19-23 at 3 s).
+ * It is shown 4:3 like the menus, and the margins are cleared meanwhile, since the last loading picture stays on
+ * screen for a few frames after the race has gone wide. */
+/* From the menus only: "restart race" has the same words for 2 s, but keeps GAME.BIN and holds the race's last picture,
+ * which stays wide. Asked at every present (native_scene), so the menu file is always seen first. */
+static int loading(void) {
+    static int from_menu;
+    if (psx_mod_read_word(PC_OVERLAY) != 2u) {
+        from_menu = 1;
+        return 0;
+    }
+    if ((psx_mod_read_word(PC_PHASE) & 0xFFu) || psx_mod_read_word(PC_TICK)) from_menu = 0;
+    return from_menu;
+}
+static uint64_t s_load_clears;
 
 /* Two-player split line. The two views are a top/bottom split of one ordering table (the race frame end, 0x80025F28
  * on): the bottom view's draw environment sits in entry 2n-1, where DrawOTag starts, and the top view's in entry
@@ -106,6 +128,10 @@ static uint32_t ot_add(uint32_t entry, uint32_t pkt, int y) {
  * call, the walk ran first and missed it: the margins showed the views through the line between real frames). */
 static void split_line(struct CPUState* cpu, uint32_t a) {
     (void)a;
+    if (loading()) {
+        gr_wide_clear_margins(0, 0, PC_LOAD_ROWS, 0, 3);
+        s_load_clears++;
+    }
     if (!s_wide_2p || !two_players() || !psx_ram_8mb_active()) return;
     const uint32_t n = psx_mod_read_half(PC_OT_LEN), buf = psx_mod_read_half(PC_OT_BUF) & 1u;
     const uint32_t ot = PC_OT_BASE + buf * PC_OT_STRIDE;
@@ -116,10 +142,52 @@ static void split_line(struct CPUState* cpu, uint32_t a) {
                                  PSX_MOD_REVEAL_EDGE_LEFT | PSX_MOD_REVEAL_EDGE_RIGHT);
     s_split_lines++;
 }
-/* Present 4:3 (native) while a two-player race runs, unless it can go wide. The 8 MB mode is checked here, per frame:
- * its package activates after this one. */
-static int two_player_native(void) {
-    return two_players() && !(s_wide_2p && psx_ram_8mb_active());
+/* Present 4:3 (native) while a track loads, and while a two-player race runs, unless it can go wide. The 8 MB mode is
+ * checked here, per frame: its package activates after this one. */
+static int native_scene(void) {
+    return loading() || (two_players() && !(s_wide_2p && psx_ram_8mb_active()));
+}
+
+/* Race start wipe (0x8002C884; $s2 = the buffer, $s4 = the other one). The race appears in a window that grows from the
+ * left edge: black rectangles above and below it (the full width, which the renderer carries across the margins) and
+ * one to its right, from x = the window's width (16 more per frame) to 512. In a wide view the scene showed in the
+ * right margin beside that last one (recording 2026-12-19 19-23 at 8.3 s). Once the game has set its
+ * packet for the frame, it is made to reach the wide edge, with the window's width stretched to the wide view, so the
+ * window arrives at the edge when the original does.
+ * The game computes each frame's rectangle from the other buffer's packet, so it gets its own values back there
+ * (wipe_x, wipe_w). */
+#define PC_WIPE_RECT 0x800AD02Cu /* + buffer * 0x10: tag, colour, y|x, h|w */
+static struct { uint32_t xy, wh, our_xy, our_wh; } s_wipe[2];
+static uint64_t s_wipes;
+static void wipe_end(struct CPUState* cpu, uint32_t a) { /* 0x8002C9A8 lw ra,0x24(sp): queued, and this frame's size set */
+    (void)a;
+    const uint32_t buf = cpu->gpr[18], p = PC_WIPE_RECT + buf * 0x10u;
+    const int m = (int)psx_mod_widescreen_x_margin();
+    if (m <= 0 || buf > 1u) return;
+    const uint32_t v = psx_mod_read_word(p + 8u), wh = psx_mod_read_word(p + 12u);
+    const int x = (int16_t)(v & 0xFFFFu), w = (int)(wh & 0xFFFFu);
+    if (x < 16 || x >= PC_SKY_W || x + w != PC_SKY_W) return;
+    const int wx = 16 + (x - 16) * (PC_SKY_W + m - 16) / (PC_SKY_W - 16);
+    s_wipe[buf].xy = v;
+    s_wipe[buf].wh = wh;
+    s_wipe[buf].our_xy = (v & 0xFFFF0000u) | (uint32_t)wx;
+    s_wipe[buf].our_wh = (wh & 0xFFFF0000u) | (uint32_t)(PC_SKY_W + m - wx);
+    psx_mod_write_word(p + 8u, s_wipe[buf].our_xy);
+    psx_mod_write_word(p + 12u, s_wipe[buf].our_wh);
+    s_wipes++;
+}
+static int wipe_ours(uint32_t buf) {
+    const uint32_t p = PC_WIPE_RECT + buf * 0x10u;
+    return buf <= 1u && s_wipe[buf].our_wh && psx_mod_read_word(p + 8u) == s_wipe[buf].our_xy &&
+           psx_mod_read_word(p + 12u) == s_wipe[buf].our_wh;
+}
+static void wipe_x(struct CPUState* cpu, uint32_t a) { /* 0x8002C978 addiu v0,v0,16: v0 = the other rectangle's x */
+    (void)a;
+    if (wipe_ours(cpu->gpr[20])) cpu->gpr[2] = s_wipe[cpu->gpr[20]].xy & 0xFFFFu;
+}
+static void wipe_w(struct CPUState* cpu, uint32_t a) { /* 0x8002C998 addiu v0,v0,-16: v0 = its width */
+    (void)a;
+    if (wipe_ours(cpu->gpr[20])) cpu->gpr[2] = s_wipe[cpu->gpr[20]].wh & 0xFFFFu;
 }
 static uint64_t s_sky_tags;
 typedef struct { uint32_t orig[4], ours[4]; int valid; } SkyEnt; /* xy words of one sky packet */
@@ -227,11 +295,11 @@ static void hills_end(struct CPUState* cpu, uint32_t a) {
 }
 
 static int command(const char* args, char* reply, int cap) {
-    (void)args;
     return snprintf(reply, (size_t)cap,
-                    "{\"margin\":%d,\"wide_2p\":%d,\"split_lines\":%llu,\"sky_widened\":%llu,"
+                    "{\"margin\":%d,\"wide_2p\":%d,\"split_lines\":%llu,\"load_clears\":%llu,\"wipes\":%llu,\"sky_widened\":%llu,"
                     "\"hill_found\":[%llu,%llu],\"hill_missed\":[%llu,%llu]}",
                     (int)psx_mod_widescreen_x_margin(), s_wide_2p && psx_ram_8mb_active(), (unsigned long long)s_split_lines,
+                    (unsigned long long)s_load_clears, (unsigned long long)s_wipes,
                     (unsigned long long)s_sky_tags,
                     (unsigned long long)s_hill_found[0], (unsigned long long)s_hill_found[1],
                     (unsigned long long)s_hill_missed[0], (unsigned long long)s_hill_missed[1]);
@@ -267,7 +335,7 @@ static void widescreen_activate(void) {
         /* Two-player races go wide too when the split line can be drawn (8 MB RAM mode); PC_WS_2P=0 keeps them 4:3. */
         const char* w2 = getenv("PC_WS_2P");
         s_wide_2p = !(w2 && strcmp(w2, "0") == 0);
-        gpu_ws_set_native_scene_predicate(two_player_native);
+        gpu_ws_set_native_scene_predicate(native_scene);
     }
     /* The PS1 clamps projected screen x to -1024..1023, so close scenery past a wide edge can fold onto the clamp and
      * draw thin streaks; recover the true x from the PGXP transport (host triangles only; PC_WS_PROJ=0 turns it off). */
@@ -288,4 +356,7 @@ PSX_MOD_CONSTRUCTOR(pc_register_widescreen) {
     (void)psx_mod_register_instruction_plugin(ID, 0x80035C6Cu, 0x0C012139u, sky_quad_2p); /* jal AddPrim */
     (void)psx_mod_register_instruction_plugin(ID, 0x8003590Cu, 0x8FBF003Cu, hills_end);   /* lw ra,0x3C(sp) */
     (void)psx_mod_register_instruction_plugin(ID, 0x80049664u, 0x00808021u, split_line);  /* DrawOTag: addu s0,a0,zr */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8002C9A8u, 0x8FBF0024u, wipe_end);    /* lw ra,0x24(sp) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8002C978u, 0x24420010u, wipe_x);      /* addiu v0,v0,16 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8002C998u, 0x2442FFF0u, wipe_w);      /* addiu v0,v0,-16 */
 }

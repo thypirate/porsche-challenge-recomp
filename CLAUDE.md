@@ -21,11 +21,10 @@ engine sites, byte patterns and addresses do not. The project layout is PSXRecom
 fork `thypirate/psxrecomp`, branch `feat/input-schedule`, and `recomp-ui/` (the launcher) on the fork
 `thypirate/recomp-ui`, branch `feat/smaa`.
 
-Status (2026-12-19): phase 4, getting ready for the first release. The whole game runs natively and every planned
+Status (2026-12-19): first release 0.1.0. The whole game runs natively and every planned
 feature is on `main`: Smooth Motion 60 fps (one and two players), Far view, full car models, widescreen, PGXP, look
 settings, analog controls, plus the road gap, retry-screen and attract demo fixes. The game is
-playable, the release tooling is in place (`docs/RELEASING.md`) and the user has OK'd a local build kit. Left: a dry
-run of `release.yml`, then the first release (0.1.0). Next steps: `plan.md` (local) and the newest entries in
+playable, and releases are made as `docs/RELEASING.md` describes. Next steps: `plan.md` (local) and the newest entries in
 `scratchpad.md` (local).
 
 ## Windows build (primary)
@@ -195,7 +194,7 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   the user has tested and OK'd the change; push only when asked (push the fork first when the submodule pointer
   moved). Subjects `feat: …`, `fix: …`, `chore: …`; the body says why and gives the evidence. The repo's local git
   config commits as "Ricardo Barros" with the GitHub noreply email.
-- **Remote.** GitHub `thypirate/porsche-challenge-recomp` (private until the first release). Non-commercial use
+- **Remote.** GitHub `thypirate/porsche-challenge-recomp` (public). Non-commercial use
   only: players bring their own disc and BIOS. Releases are build kits only.
 
 ## Conventions

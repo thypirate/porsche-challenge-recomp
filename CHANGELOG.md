@@ -11,7 +11,9 @@ launcher.
 
 ## [Unreleased]
 
-The first release (0.1.0).
+## [0.1.0] - 2026-12-19
+
+The first release.
 
 ### Added
 

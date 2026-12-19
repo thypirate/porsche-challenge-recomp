@@ -6,6 +6,9 @@
 /build-*/
 /out/
 /.happypath/
+# Build kit parts (scripts/build_kit_cache.sh, scripts/build_setup_host.sh)
+/kit-cache/
+/setup-host/
 
 # generated/ is NOT committed in this repo (see "Project policy" at the end).
 # psxrecomp_cli.py work areas (overlay toolchain download, static overlay
@@ -98,3 +101,6 @@ starvation_dump.jsonl
 /evidence/
 /gameplay-recording/
 /SKILL-FEEDBACK.md
+# Agent skill copies from thypirate/psx-recomp-skills (re-copied after each skills release)
+/.claude/skills/
+/.agents/skills/

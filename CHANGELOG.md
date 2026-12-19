@@ -1,0 +1,53 @@
+# Changelog
+
+This file lists notable changes to the Porsche Challenge recompilation, for players and contributors.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+[Semantic Versioning](https://semver.org) and come from the commit subjects (`scripts/version.sh`, counted from
+the newest release tag; see `docs/RELEASING.md`). Releases are build kits on the GitHub Releases page.
+
+Settings written as `PC_...=value` are environment variables for test runs. Players set the same options in the
+launcher.
+
+## [Unreleased]
+
+The first release (0.1.0).
+
+### Added
+
+- **Build kits.** Releases are kits that build the game on your computer from your own disc (USA, SCUS-94187). On
+  Windows, double-click `PorscheChallenge.exe`: its setup asks for the disc, installs the build tools and builds the
+  game; `Build_From_Disc.cmd` is the alternative. On Linux and macOS, use `build_from_disc.sh`. The build checks the
+  disc and recompiles the game from it. No game data, recompiled game code or BIOS is included; the free OpenBIOS is
+  used unless you add your own SCPH-1001 dump.
+- **Smooth Motion, 60 fps.** The game still runs at its original 30 fps; one in-between picture is drawn for each game
+  frame, so races move at 60 fps with no added input lag. It works in one-player and two-player races, with the OpenGL
+  renderer. `PC_60FPS=0` turns it off for a test run.
+- **Widescreen races**, 16:9 by default and up to 21:9 with "Fit to window", also in two-player split screen. The sky,
+  scenery and track fill the extra width. Menus, loading screens and movies stay 4:3, and the bars beside them can be
+  filled with a dimmed copy of the picture's edges. `PC_WIDESCREEN=4:3` gives the original picture.
+- **Far view.** The track and scenery are drawn about twice as far ahead in one-player races and in the attract demo.
+  `PC_VIEW=0` turns it off.
+- **Full car detail.** In one-player races every car is drawn with its full model, with wheels and lights at any
+  distance, and no car disappears when many are on screen.
+- **Smooth rendering** by default: sub-pixel geometry (PGXP) with perspective-correct textures, so roads and walls stop
+  wobbling and textures stop swimming, a depth buffer, stable texture filtering, a fine dither and the polish shader on
+  3D only. Colour presets: Polish, Vivid, Cinematic, Crisp and Polish on every pixel. The launcher's "Faithful" preset
+  gives the original PS1 look.
+- **Analog controls.** On a gamepad the left stick steers, the right trigger is the throttle, the left trigger the
+  brake, and clicking the right stick (R3) changes the camera. Buttons can be remapped in the launcher.
+
+### Fixed
+
+Faults of the original game that the port corrects:
+
+- **Road gaps beside the car.** The game sometimes left out a piece of road next to the car, which showed as white
+  lines or frozen streaks in the bumper camera. It is now drawn. A rare gap can remain when the car is sideways or goes
+  the wrong way. `PC_ROAD_KEEP=0` restores the original.
+- **A car right beside the camera** no longer misses a wing or a door for a few frames.
+
+### Known issues
+
+- In a two-player race the first 2 or 3 seconds can run a little below full speed on a slower PC.
+- Smooth Motion needs the OpenGL renderer. With the software renderer, races run at 30 fps.
+- The Windows build is the one that has been played. Linux and macOS builds are untested for this game.

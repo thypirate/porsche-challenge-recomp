@@ -1,0 +1,89 @@
+Porsche Challenge Recompiled - Windows x64 (needs Windows 10 or later)
+
+1. Double-click PorscheChallenge_Recompiled.exe (or, in the build kit's folder,
+   PorscheChallenge.exe, which starts it). The launcher opens.
+2. If it asks for the disc (a Build_From_Disc.cmd build does, the first time),
+   choose your disc's CUE (keep its BIN next to it). Under the BIOS row,
+   choose your SCPH1001.BIN if you have one (the bundled OpenBIOS is used
+   otherwise).
+3. Press Play. Your choices are saved; next time just press Play.
+
+The defaults are the recommended setup: "Smooth" rendering, 16:9, Smooth
+Motion at 60 fps, far view, full car models and analog controls, in a window.
+Change anything in the launcher before you press Play; settings apply on the
+next launch.
+
+Settings (in the launcher)
+
+  Settings > Display
+    Renderer            OpenGL (default). Smooth Motion needs OpenGL: with the
+                        software renderer, races run at the original 30 fps.
+    Fullscreen          borderless fullscreen usually has less input lag
+    VSync               off by default (the game paces itself at 60 Hz)
+    Internal resolution pick the highest that still runs smoothly
+    Texture filtering, Dithering, Post-effect chain (.pfx)
+    Picture preset      "Faithful" = the original PS1 look in one click
+
+  Settings > PGXP
+    PGXP vertex correction        on = Smooth (no wobble), off = PS1 geometry
+    Perspective-correct textures  on = no swimming textures on the road
+
+  Mods
+    Smooth Motion > Frame rate    Smooth 60 fps (default) or Original 30 fps.
+                                  The game itself still runs at 30 fps (no
+                                  added input lag); one in-between frame is
+                                  drawn for each game frame. One and two
+                                  players.
+    Widescreen > Aspect ratio     16:9 (default), 4:3 (original) or Fit to
+                                  window (up to 21:9, for ultrawide
+                                  screens). Races are wide; menus, loading
+                                  screens and movies stay 4:3.
+    Widescreen > Side bars on 4:3 screens
+                                  Black (original), or fill the bars beside
+                                  4:3 screens with a dimmed copy of the
+                                  picture's edges: Mirror, Stretch edges or
+                                  Repeat.
+    View Distance and Car Detail > View distance
+                                  Far (default) draws the track about twice
+                                  as far ahead in one-player races.
+                                  Original is the PS1's distance.
+    View Distance and Car Detail > Car detail
+                                  Full (default) draws every car with its
+                                  full model, wheels and lights at any
+                                  distance. Original uses the PS1's simpler
+                                  distant cars. Save states made with one
+                                  do not load with the other.
+    Analog Controls > Controls    Modern (default) or Original (the digital
+                                  PlayStation pad).
+
+What "Smooth" is: same models and textures as the PS1, steadier picture:
+sub-pixel geometry (PGXP), perspective-correct textures, gently filtered
+textures, a fine dither and the polish shader (shaders\polish.pfx) on 3D only
+(HUD, text and movies untouched). Other looks: shaders\vivid.pfx,
+cinematic.pfx, crisp.pfx and polish_all.pfx in the Post-effect chain.
+  Classic (original PS1 rendering, upscaled): press "Faithful".
+  To go back to the defaults, delete settings.toml and mods\state.toml next
+    to the exe.
+
+Gamepad (Modern controls): left stick steers, right trigger is the throttle,
+left trigger the brake (both pressure-sensitive), and clicking the right stick
+(R3) changes the camera. Cross, Square and the D-pad keep working. To remap
+controls, choose Keyboard or your gamepad under Player 1 > Input, then open
+Configure. For two players, choose the second input under Player 2.
+
+In game: F10 (or Select + L3 on the gamepad) opens the game menu, with the
+save states. F shows the frame rate, frame times, sound buffer and renderer
+details. Rebind keys on the launcher's Hotkeys page.
+
+Known: in a two-player race the first 2 or 3 seconds can run a little below
+full speed on a slower PC. A rare white line in the road can remain when the
+car is sideways or goes the wrong way.
+
+Cover art: none is included. To show your own in the launcher, put a PNG, JPG
+or TGA image in artwork\SCUS-94187\ next to the exe. A file with "front" in its
+name is shown first.
+
+Updating: memory card saves always carry over to a new build. Save states only
+load in the exact build that made them, so save to the memory card before you
+update. Copy settings.toml and the mods folder's state.toml to keep your
+settings.

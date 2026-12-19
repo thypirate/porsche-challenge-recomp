@@ -23,8 +23,10 @@ fork `thypirate/psxrecomp`, branch `feat/input-schedule`, and `recomp-ui/` (the 
 
 Status (2026-12-19): phase 4, getting ready for the first release. The whole game runs natively and every planned
 feature is on `main`: Smooth Motion 60 fps (one and two players), Far view, full car models, widescreen, PGXP, look
-settings, analog controls, plus the road gap, retry-screen and attract demo fixes. Left: release tooling, a full
-playtest by the user, a local kit test. Next steps: `plan.md` (local) and the newest entries in `scratchpad.md` (local).
+settings, analog controls, plus the road gap, retry-screen and attract demo fixes. The game is
+playable, the release tooling is in place (`docs/RELEASING.md`) and the user has OK'd a local build kit. Left: a dry
+run of `release.yml`, then the first release (0.1.0). Next steps: `plan.md` (local) and the newest entries in
+`scratchpad.md` (local).
 
 ## Windows build (primary)
 
@@ -74,9 +76,9 @@ code in `src/` that registers hooks at game addresses.
 | File | Package (plugin id) | What |
 | --- | --- | --- |
 | `src/pc_scene.c` | `pc.enhancement.smooth-motion` (`pc.scene`) | 60 fps in-betweens, one and two players |
-| `src/pc_detail.c` | `pc.enhancement.detail` (`pc.detail`) | Far view, full car models, attract demo view |
-| `src/pc_road.c` | `pc.enhancement.detail` (`pc.detail`) | road gaps next to the car |
-| `src/pc_widescreen.c` | `pc.enhancement.widescreen` (`pc.widescreen`) | 16:9 to 21:9, sky, split line |
+| `src/pc_detail.c` | `pc.enhancement.detail` (`pc.detail`) | Far view, full car models, whole cars close to the camera, attract demo view |
+| `src/pc_road.c` | `pc.enhancement.detail` (`pc.detail`) | road gaps and ground next to the car, ground out of view |
+| `src/pc_widescreen.c` | `pc.enhancement.widescreen` (`pc.widescreen`) | 16:9 to 21:9, sky, split line, margins while a race loads |
 | `src/pc_controls.c` | `pc.enhancement.controls` (`pc.controls`) | triggers, stick, R3 camera |
 
 - **Every hooked instruction address must be in `game.toml` `mod_instruction_sites`**, followed by `generate` and
@@ -108,8 +110,8 @@ code in `src/` that registers hooks at game addresses.
   the same layout. After a load, the first 5 or so frames were drawn before the save: compare from the 6th on.
 - Measure the cost of a change as CPU time per vblank with `PC_SMOOTH_GOVERNOR=0`, old and new runs interleaved. The
   number of drawn in-betweens swings with the PC's load.
-- Boot smoke test: the `ps1-recomp` skill's `scripts/smoke_boot.py` (muted, free port). Observed boot: intro movie
-  (`INTRO.STR`), then the language selection menu by frame 4000 (HLE) or 5000 (LLE; the BIOS hands over to the game at
+- Boot smoke test: `scripts/smoke_boot.py` (muted, free port; passes once `MENU.BIN` is loaded). Observed boot: intro
+  movie (`INTRO.STR`), then the language selection menu by frame 4000 (HLE) or 5000 (LLE; the BIOS hands over to the game at
   frame 644).
 - The run report (`psx_last_run_report.json` beside the exe) has `overlay_loader.disp_native` /
   `disp_interp`: the quick measure of how much game code still runs interpreted.
@@ -165,10 +167,15 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   never hand-edited.
 - `src/`, `mods/preloaded/packages/`, `shaders/`: the features, their option packages and the look presets (see "Feature
   code and hooks"). `aot/`: the recipe for the packed game code.
-- `packaging/`: release recipe and player texts (scaffold defaults until the release work).
+- `packaging/`: the build kit's player scripts and texts (`kit/`, `windows/HOW_TO_RUN.txt`); `release.toml`, `release/`
+  and `linux/` are the framework's compiled-release recipe, which this project does not publish with.
+- `docs/RELEASING.md`: versions, the playtest zip, build kits and publishing. `CHANGELOG.md`: its version section becomes
+  the release notes. `.github/workflows/`: `release.yml` builds, checks and publishes the kits, `check-release.yml`
+  checks a published release; both are started by hand.
 - `framework_pins.txt`: a record of the submodule commits. Refresh it with `psxrecomp/tools/ci/record_pins.sh` after
   every bump; `verify_pins.sh` checks it.
-- `scripts/`: this project's tools. `psxrecomp/tools/` has the framework's tools; use those, don't reimplement.
+- `scripts/`: this project's tools (release and kit scripts, `version.sh`, `smoke_boot.py`, `audit_exe.py`,
+  `make_track_saves.py`). `psxrecomp/tools/` has the framework's tools; use those, don't reimplement.
 
 ## Rules
 

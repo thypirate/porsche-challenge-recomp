@@ -21,9 +21,10 @@ engine sites, byte patterns and addresses do not. The project layout is PSXRecom
 fork `thypirate/psxrecomp`, branch `feat/input-schedule`, and `recomp-ui/` (the launcher) on the fork
 `thypirate/recomp-ui`, branch `feat/smaa`.
 
-Status: phase 0. The first build boots to the language selection menu, with both the HLE BIOS path and a full LLE
-boot through SCPH-1001. Most game code still runs in the interpreter (see "Packed game code" below). No features
-yet. Next steps: `plan.md` (local) and the newest "Session handoff" in `scratchpad.md` (local).
+Status (2026-12-19): phase 4, getting ready for the first release. The whole game runs natively and every planned
+feature is on `main`: Smooth Motion 60 fps (one and two players), Far view, full car models, widescreen, PGXP, look
+settings, analog controls, plus the road gap, retry-screen and attract demo fixes. Left: release tooling, a full
+playtest by the user, a local kit test. Next steps: `plan.md` (local) and the newest entries in `scratchpad.md` (local).
 
 ## Windows build (primary)
 
@@ -43,10 +44,11 @@ python psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root . --
 build-win/PorscheChallenge_Recompiled.exe
 ```
 
-- The whole build takes about 3 minutes (emitters 25 s, generate 30 s, rebuild 115 s on this PC).
+- On this PC a first build takes about 3 minutes; `generate` + `rebuild` after a `game.toml` change about 65 s. After a
+  change in `src/` only, `cmake --build build-win` is enough (a few seconds) and keeps the staged `overlay_toolchain/`.
 - `--bios` on `generate` builds the retail BIOS backend, needed for the full LLE boot.
-- Use `rebuild`, not a bare `cmake --build`: only `rebuild` stages `overlay_toolchain/`, without which every
-  overlay gap stays interpreted.
+- For a first build or after `generate`, use `rebuild`, not a bare `cmake --build`: only `rebuild` stages
+  `overlay_toolchain/`, without which every overlay gap stays interpreted.
 - Export `PSXRECOMP_GAME`/`PSXRECOMP_BIOS` so the CLI never picks stale emitters from another build folder.
 - CMake caches hold absolute paths: after moving the project, delete the build folders and rebuild.
 - Symlinks need admin on Windows, so `disc/` and `bios/` hold copies of the user's dump and BIOS.
@@ -58,12 +60,35 @@ build-win/PorscheChallenge_Recompiled.exe
 - The boot EXE `SCUS_941.87` is only a loader: it sits at 0x80140000 (0x1C800 bytes), loads `\SRC\CAR.EXE`, unpacks
   it to 0x80010000 (0x61000 bytes) and jumps to it. `MENU.BIN` and `GAME.BIN` are compressed the same way (a 32-bit
   unpacked size, then the packed data).
-- `generate` therefore sees only the loader (about 290 functions). The game itself runs in the interpreter, apart
-  from what the runtime overlay compiler picks up while it runs (observed 2026-12-15: about 1.09M interpreted
-  against 78K native dispatches in the first 4000 frames).
-- The fix is to feed unpacked images of the three files to the recompiler (phase 0 step 7 in `plan.md`). Unpacked
-  game code is disc-derived: never commit it, only the tool or config that produces it locally.
+- `aot/overlays.json` describes the three packed files (method `sector_lz_files`: one LZ block per 2048-byte sector, with
+  a hash of the unpacked result). `generate` unpacks them from the player's disc and recompiles them ahead of time into
+  `generated/overlays_static*.c`. The game then runs natively: the run report showed 0 interpreted dispatches on
+  2026-12-19. Unpacked game code is disc-derived: never commit it, only the recipe that produces it locally.
 - `CDFAT.DAT` at the disc root is the game's own file table (355 entries: an ID, the start sector and the size).
+
+## Feature code and hooks
+
+Each feature is an option package in `mods/preloaded/packages/` (manifest and launcher options, all on by default) plus C
+code in `src/` that registers hooks at game addresses.
+
+| File | Package (plugin id) | What |
+| --- | --- | --- |
+| `src/pc_scene.c` | `pc.enhancement.smooth-motion` (`pc.scene`) | 60 fps in-betweens, one and two players |
+| `src/pc_detail.c` | `pc.enhancement.detail` (`pc.detail`) | Far view, full car models, attract demo view |
+| `src/pc_road.c` | `pc.enhancement.detail` (`pc.detail`) | road gaps next to the car |
+| `src/pc_widescreen.c` | `pc.enhancement.widescreen` (`pc.widescreen`) | 16:9 to 21:9, sky, split line |
+| `src/pc_controls.c` | `pc.enhancement.controls` (`pc.controls`) | triggers, stick, R3 camera |
+
+- **Every hooked instruction address must be in `game.toml` `mod_instruction_sites`**, followed by `generate` and
+  `rebuild`. An unlisted address never fires, with no error.
+- Register hooks under the plugin id, not the package name: a wrong id also never fires, with no error.
+- A hook runs before its instruction. A branch's delay slot runs after the hook.
+- The race never clears its frame buffer: an area nothing draws keeps old pixels. To find such areas, fill the frame
+  with a loud colour in a temporary build.
+- The race draw runs with its stack in the scratchpad (0x80045E38), next to a live matrix stack. Don't add stack use
+  there.
+- `PC_*` environment variables (`PC_60FPS=0`, `PC_VIEW=0`, `PC_WIDESCREEN=0`, `PC_CONTROLS=0`, `PC_ROAD_KEEP=0`, ...)
+  switch features for A/B test runs; each file documents its own.
 
 ## Runtime facts
 
@@ -76,9 +101,16 @@ build-win/PorscheChallenge_Recompiled.exe
   hidden runs: `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=0 SDL_XINPUT_ENABLED=0 SDL_JOYSTICK_RAWINPUT=0
   SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_WGI=0 SDL_DIRECTINPUT_ENABLED=0 SDL_JOYSTICK_DIRECTINPUT=0
   SDL_JOYSTICK_GAMEINPUT=0`.
-- Boot smoke test: the `ps1-recomp` skill's `scripts/smoke_boot.py` (muted, free port). No game-state word is
-  known yet. Observed boot: intro movie (`INTRO.STR`), then the language selection menu by frame 4000 (HLE) or
-  5000 (LLE; the BIOS hands over to the game at frame 644).
+- Game state: the word at 0x8005E988 is the loaded code file (1 `MENU.BIN`, 2 `GAME.BIN`); s8 0x800CC2E8 is the race
+  phase (1 countdown, 0 racing, -1 over); 0x8009BABC is the race tick; u8 0x800D4977 is the number of players.
+- Savestate library of every track, the main menu, a championship race and a two-player race:
+  `scripts/make_track_saves.py` (local result: `analysis/tracksaves/library-pgxp`). Savestates load only on a build with
+  the same layout. After a load, the first 5 or so frames were drawn before the save: compare from the 6th on.
+- Measure the cost of a change as CPU time per vblank with `PC_SMOOTH_GOVERNOR=0`, old and new runs interleaved. The
+  number of drawn in-betweens swings with the PC's load.
+- Boot smoke test: the `ps1-recomp` skill's `scripts/smoke_boot.py` (muted, free port). Observed boot: intro movie
+  (`INTRO.STR`), then the language selection menu by frame 4000 (HLE) or 5000 (LLE; the BIOS hands over to the game at
+  frame 644).
 - The run report (`psx_last_run_report.json` beside the exe) has `overlay_loader.disp_native` /
   `disp_interp`: the quick measure of how much game code still runs interpreted.
 - `screenshot` captures native VRAM. Only kill processes you started.
@@ -131,7 +163,11 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   `codegen_setup.*`, `CMakeLists.txt`: title config, scaffold-generated; edit by hand as evidence comes in.
 - `generated/` (gitignored): recompiled game C, produced locally from the player's own disc. Never committed,
   never hand-edited.
+- `src/`, `mods/preloaded/packages/`, `shaders/`: the features, their option packages and the look presets (see "Feature
+  code and hooks"). `aot/`: the recipe for the packed game code.
 - `packaging/`: release recipe and player texts (scaffold defaults until the release work).
+- `framework_pins.txt`: a record of the submodule commits. Refresh it with `psxrecomp/tools/ci/record_pins.sh` after
+  every bump; `verify_pins.sh` checks it.
 - `scripts/`: this project's tools. `psxrecomp/tools/` has the framework's tools; use those, don't reimplement.
 
 ## Rules
@@ -170,5 +206,5 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   look settings, packaging): local clones `D:/workspace/_syphon-filter-1-recomp`,
   `D:/workspace/_syphon-filter-2-recomp` and `D:/workspace/_syphon-filter-3-recomp/syphon-filter-3-recomp`. Port
   the approach, then find every hook site in this game from its own code.
-- Bump the `psxrecomp` submodule deliberately, and record why in `scratchpad.md`.
+- Bump the `psxrecomp` submodule deliberately, record why in `scratchpad.md`, and refresh `framework_pins.txt`.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.

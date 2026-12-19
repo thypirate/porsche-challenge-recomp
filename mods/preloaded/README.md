@@ -1,6 +1,6 @@
 # Preloaded mods
 
-Ship reviewed, default-disabled packages here:
+This port's option packages, one per feature. All are on by default and can be switched off in the launcher:
 
 ```text
 packages/<package-id>/<version>/

@@ -131,9 +131,16 @@ static int cache_get(uint32_t addr, SrcV* out) {
 #define BIND_AGES 4u
 static uint64_t aged_tok(uint64_t tok, uint32_t age) { return mix(tok, 0xA6E0u + age) | 1u; }
 static int bind_live(const BindEnt* e) { return e->gen && (uint32_t)(s_gen - e->gen) < BIND_AGES; }
+/* Sixteen neighbouring words (one or two packets) stay together: scattered one by one over the 4 MB table, every
+ * vertex of a frame was a cache miss, stored and looked up (4 % of a two-player start). */
+static uint32_t hash_bind(uint32_t addr) {
+    const uint32_t w = (addr & 0x1FFFFFFFu) >> 2;
+    return ((w >> 4) * 2654435761u >> 20) * 16u + (w & 15u);
+}
+_Static_assert(BIND_SIZE == 4096u * 16u, "hash_bind");
 static void bind_word(uint32_t addr, uint32_t word, const SrcV* v) {
     if (!v->tok) return;
-    uint32_t h = hash_addr(addr, BIND_SIZE);
+    uint32_t h = hash_bind(addr);
     for (uint32_t n = 0; n < 64; n++, h = (h + 1) & (BIND_SIZE - 1)) {
         BindEnt* e = &s_bind[h];
         if (!bind_live(e) || e->addr == addr) {
@@ -146,7 +153,7 @@ static void bind_word(uint32_t addr, uint32_t word, const SrcV* v) {
 }
 static void bind(uint32_t addr, const SrcV* v) { bind_word(addr, psx_mod_read_word(addr), v); }
 static int bound(uint32_t addr, uint32_t word, SrcV* out) {
-    uint32_t h = hash_addr(addr, BIND_SIZE);
+    uint32_t h = hash_bind(addr);
     for (uint32_t n = 0; n < 64; n++, h = (h + 1) & (BIND_SIZE - 1)) {
         const BindEnt* e = &s_bind[h];
         if (!bind_live(e)) return 0;
@@ -236,8 +243,16 @@ static int pc_world_entry(uint32_t a) {
     default: return 0;
     }
 }
+/* Two players: both views draw every car, character and nearby piece of the track through the same calls, so the view
+ * is part of the key. Without it a car drawn in one view in the older frame and in the other view (or in both) in the
+ * newer one was paired across the two cameras: pink and grey spikes over player 2's car at the race start. */
+static uint32_t s_view_key;
+static void view_start(struct CPUState* cpu, uint32_t a) { /* the view's first draw; its fifth argument is the view */
+    (void)a;
+    s_view_key = (psx_mod_read_word(cpu->gpr[29] + 0x10) & 1u) * 0x6C8E9CF5u;
+}
 static void inst_set(uint32_t v, uint32_t a) {
-    s_inst = v ^ (a * 2654435761u);
+    s_inst = v ^ (a * 2654435761u) ^ s_view_key;
     s_inst_world = (uint8_t)pc_world_entry(a);
     s_pcs.entries++;
 }
@@ -269,25 +284,29 @@ static void entry_fn(struct CPUState* cpu, uint32_t a) { (void)cpu; car_depth_fl
  * newer turn, at the car's in-between place. The wheel's own centre is no guide: it turns with the wheel (25 of 30
  * corners paired: the centre of those moved 12-14 px a frame in the chase view, the body about 2). A character part keys its model (a3) too: a
  * part whose model changed is not paired with the old one. */
-#define WHEEL_CAP 256u
-/* Tri.grp of the cars' draw calls (set once each, never cleared), with the car and whether it draws a wheel */
-static uint32_t s_wheel_grp[WHEEL_CAP];
+#define WHEEL_CAP 512u
+/* Tri.grp of the cars' draw calls (set once each, never cleared), with the car (+ 8 in the second view) and whether it
+ * draws a wheel. s_wheel_at finds a call's entry (+ 1) from its grp. */
+static uint32_t s_wheel_grp[WHEEL_CAP], s_nwheel;
 static uint8_t s_wheel_car[WHEEL_CAP], s_wheel_is[WHEEL_CAP];
-static void car_note(uint32_t grp, uint32_t car, int wheel) {
-    for (uint32_t i = 0; i < WHEEL_CAP; i++) {
-        if (s_wheel_grp[i] == grp) return;
-        if (!s_wheel_grp[i]) {
-            s_wheel_car[i] = (uint8_t)car;
-            s_wheel_is[i] = (uint8_t)wheel;
-            s_wheel_grp[i] = grp;
-            return;
-        }
+static uint16_t s_wheel_at[WHEEL_CAP * 2];
+static int car_slot(uint32_t grp) {
+    for (uint32_t h = grp >> 4;; h++) {
+        const uint32_t i = s_wheel_at[h & (WHEEL_CAP * 2 - 1)];
+        if (!i) return -1;
+        if (s_wheel_grp[i - 1] == grp) return (int)i - 1;
     }
 }
-static int car_slot(uint32_t grp) {
-    for (uint32_t i = 0; i < WHEEL_CAP && s_wheel_grp[i]; i++)
-        if (s_wheel_grp[i] == grp) return (int)i;
-    return -1;
+static void car_note(uint32_t grp, uint32_t car, int wheel) {
+    if (car_slot(grp) >= 0 || s_nwheel >= WHEEL_CAP) return;
+    const uint32_t i = s_nwheel;
+    s_wheel_car[i] = (uint8_t)car;
+    s_wheel_is[i] = (uint8_t)wheel;
+    s_wheel_grp[i] = grp;
+    uint32_t h = grp >> 4;
+    while (s_wheel_at[h & (WHEEL_CAP * 2 - 1)]) h++;
+    s_wheel_at[h & (WHEEL_CAP * 2 - 1)] = (uint16_t)(i + 1);
+    s_nwheel++;
 }
 static int is_wheel(uint32_t grp) {
     const int i = car_slot(grp);
@@ -302,7 +321,7 @@ static void entry_car(struct CPUState* cpu, uint32_t a) {
     const int wheel = ra == 0x800280C8u;
     inst_set(cpu->gpr[20] ^ (ra * 0x9E3779B1u) ^ (wheel ? cpu->gpr[16] * 0x85EBCA77u : 0u), a);
     const uint32_t car = (cpu->gpr[20] - 0x800CB088u) / 0x138u;
-    if (car < 8u) car_note((uint32_t)(mix(0x50C0u, s_inst) >> 32) | 1u, car, wheel); /* sxy_store's grp */
+    if (car < 8u) car_note((uint32_t)(mix(0x50C0u, s_inst) >> 32) | 1u, car + (s_view_key ? 8u : 0u), wheel); /* sxy_store's grp */
 }
 static void entry_char(struct CPUState* cpu, uint32_t a) {
     car_depth_flush();
@@ -366,13 +385,27 @@ static void sxy_store(struct CPUState* cpu, uint32_t a, int rtps) {
     const uint32_t k = rt - 12;
     const uint32_t addr = cpu->gpr[rs] + (uint32_t)(int32_t)(int16_t)(w & 0xFFFFu);
     /* The HUD's rings and needle go through the GTE too: no tag, drawn as the newer frame has it (PC_HUD_LO). */
-    if (addr >= 0x800AD000u && addr < 0x800B2000u) { s_pcs.hud++; return; }
+    if (addr >= 0x800AD04Cu && addr < 0x800B277Cu) { s_pcs.hud++; return; }
     uint64_t base = mix(0x50C0u, s_inst);
     /* The object renderer 0x8003858C draws every roadside object in its own loop (one entry for all of them): the
      * object is its record s1 (0x800B280C table) and its sprite index s5, at every store; without them identical
      * objects (posts, cones, people) shared keys and paired across. */
     if (a >= 0x8003858Cu && a < 0x800393ECu) base = mix(base, cpu->gpr[17] ^ (cpu->gpr[21] * 0x9E3779B1u));
-    SrcV v = pc_vertex(cpu, k, rtps ? 0 : k, vkey(cpu, base, rtps ? 0 : k));
+    /* Roadside trees and bushes (0x8001FFC8) are billboards: each is drawn around its own projected foot (the GTE's
+     * screen offset), so its local corners are only its size, and one entry draws a whole segment's list. The tree is
+     * its corner record s7; without it two trees of one size shared keys, and an in-between drew a tree with one
+     * corner at another's place: a one-frame spike across the screen (USA). */
+    if (a >= 0x800202F0u && a <= 0x8002031Cu) base = mix(base, cpu->gpr[23]);
+    uint64_t key = vkey(cpu, base, rtps ? 0 : k);
+    /* Tyre marks (0x80036E5C; its a2 is the display buffer, so its vertices never had an older position): a corner is
+     * its record (a2 here), the end where the piece began (fixed for the piece's life: records are reused) and its
+     * number. The other end grows with the wheel, and pc_road.c cuts a piece at the camera. */
+    if (a >= 0x80036E5Cu && a < 0x800370E8u) {
+        const uint32_t rec = cpu->gpr[6];
+        base = mix(mix(mix(0x50C1u, rec ^ s_view_key), psx_mod_read_word(rec + 16u)), psx_mod_read_word(rec + 20u));
+        key = mix(base, rtps ? 3u : k);
+    }
+    SrcV v = pc_vertex(cpu, k, rtps ? 0 : k, key);
     v.grp = (uint32_t)(base >> 32) | 1u;
     v.src = SRC_WORLD;
     v.world = s_inst_world;
@@ -673,6 +706,7 @@ typedef struct {
     uint8_t world;             /* bit k: vertex k is static level geometry */
     uint8_t gpu_persp;         /* textured: the GPU textures it perspective-correct (every corner word carries its
                                 * projection's depth, pgxp_peek_precise_word), else affinely */
+    uint8_t view;              /* 1: the second player's view */
     uint8_t gpu_clip;          /* the GPU clips this packet at the near plane (gpu.c native_wide_projective_draw) */
     uint8_t sat;               /* textured, a vertex word saturated or the packet is oversize, every word projected:
                                 * the GPU draws it from that projection, clipped at the near plane, no size limit */
@@ -708,6 +742,8 @@ typedef struct {
     uint8_t main_list;         /* the list holding most projected triangles (the 3D scene; SF3: list 3) */
     uint64_t texture;          /* VRAM snapshot version, set on the render thread */
     uint32_t tok_verts, proj_verts, ambiguous, staged;
+    uint8_t views; /* bit v: holds triangles of view v */
+    uint32_t ndv;              /* entries of dv in use */
     uint32_t n_check, n_set, n_semi, n_flat, n_breaks; /* material mix, and how often batching would break */
     uint16_t nsub_sources;
     SubSource sub_sources[SUB_SOURCE_CAP];
@@ -751,6 +787,7 @@ static Rec* rec_begin(void) {
     atomic_store(&r->seq, 0); /* invalid while filling */
     atomic_store(&r->post, 0);
     r->ntris = r->dropped = r->unsupported = 0;
+    r->views = 0;
     /* FrameEnd can seal this scene after input has selected the next camera. */
     r->camera_handoff = camera_handoff();
     r->tok_verts = r->proj_verts = r->ambiguous = 0;
@@ -780,10 +817,14 @@ static void clip_of(Tri* t) {
     t->m.clip[3] = (int16_t)(((s_e4 >> 10) & 0x1FF) - t->ay);
 }
 /* Porsche: the race HUD's packets (position, time, checkpoint, laps, map, rev counter, gear; OT rank 2046) live in
- * 0x800AD000..0x800B2000 (sky 0x800B2700 and the panorama 0x801AA1xx are outside: those move with the camera). The
- * HUD changes by steps (digits, the needle), so pairing its pieces by look moved one digit onto another. */
-#define PC_HUD_LO 0x800AD000u
-#define PC_HUD_HI 0x800B2000u
+ * 0x800AD04C..0x800B277C, the game's 2D packet pool up to the sky's packets (0x800B277C; the sky and the panorama
+ * 0x801AA1xx move with the camera). The HUD changes by steps (digits, the needle), so pairing its pieces by look moved
+ * one digit onto another. The attract demo's logo fills the pool to about 0x800B2580: with the range ending at
+ * 0x800B2000 its last piece was HUD in one buffer (0x800B1FDC) and moved with the scenery in the other (0x800B2004),
+ * jumping sideways in every second in-between (recording 2026-12-19 18-21, 364 of 2048 frames). Below the pool are the
+ * race start wipe's three black rectangles (0x800ACFEC..0x800AD04C), which move between frames together. */
+#define PC_HUD_LO 0x800AD04Cu
+#define PC_HUD_HI 0x800B277Cu
 static uint32_t s_pkt_addr; /* the packet being walked (ot_dma) */
 static Tri* new_tri(void) {
     if (!s_fill || s_fill->ntris >= MAX_TRIS) {
@@ -797,6 +838,8 @@ static Tri* new_tri(void) {
     t->pkt = s_pkt_cur;
     t->hud = s_pkt_addr >= PC_HUD_LO && s_pkt_addr < PC_HUD_HI;
     area_of(&t->ax, &t->ay);
+    t->view = (uint8_t)(((s_e3 >> 10) & 0x1FF) == (uint32_t)t->ay + 120u); /* the second player's view (area_of) */
+    s_fill->views |= (uint8_t)(1u << t->view);
     t->dx = (int16_t)(sext11(s_e5) - t->ax);
     t->dy = (int16_t)(sext11(s_e5 >> 11) - t->ay);
     clip_of(t);
@@ -1648,7 +1691,8 @@ static void seal(Rec* r) {
         if (i && (m->semi >= 0 || !(m->flags & PSX_PRESENTATION_TEXTURED) ||
                   memcmp(m->clip, r->tris[i - 1].m.clip, sizeof m->clip))) r->n_breaks++;
     }
-    memset(r->dv, 0, sizeof r->dv);
+    if (r->ndv) memset(r->dv, 0, sizeof r->dv); /* 1 MB: only after a frame that used it */
+    r->ndv = s_nderiv;
     for (uint32_t i = 0; i < s_nderiv; i++) {
         uint32_t h = (uint32_t)(s_deriv[i].tok ^ (s_deriv[i].tok >> 32)) & (DERIV_CAP * 2 - 1);
         while (r->dv[h].tok && r->dv[h].tok != s_deriv[i].tok) h = (h + 1) & (DERIV_CAP * 2 - 1);
@@ -2384,7 +2428,8 @@ static int old_drawn_derived(const Rec* old, const Rec* nw, uint64_t tok, int de
  * applied to the level vertices that only the newer frame has. */
 #define REP_SAMPLES 8192
 #define REP_SCALE 1024.0
-static struct { uint64_t old_seq, nw_seq; int ok, inv_ok; double m[3][4], inv[3][4]; uint32_t n; float median; } s_rep;
+typedef struct { uint64_t old_seq, nw_seq; int ok, inv_ok; double m[3][4], inv[3][4]; uint32_t n; float median; } RepFit;
+static RepFit s_rep[2]; /* by view (Tri.view): two players, one camera each */
 static struct { uint64_t fits, ok; } s_reps;
 static P3 s_rep_a[REP_SAMPLES], s_rep_b[REP_SAMPLES]; /* newer, older */
 static float s_rep_e[REP_SAMPLES];
@@ -2434,9 +2479,25 @@ static int rep_solve(const uint8_t* use, uint32_t n, double m[3][4]) {
         for (int c = 0; c < 4; c++) m[o][c] = g[c][4 + o];
     return 1;
 }
-static int cmp_float(const void* a, const void* b) {
-    const float x = *(const float*)a, y = *(const float*)b;
-    return x < y ? -1 : x > y;
+/* The k-th smallest of v (reorders it). Full sorts for these medians cost 5 % of a two-player start. */
+static float nth_float(float* v, uint32_t n, uint32_t k) {
+    uint32_t lo = 0, hi = n - 1;
+    while (lo < hi) {
+        const float a = v[lo], b = v[lo + (hi - lo) / 2], c = v[hi];
+        const float piv = fmaxf(fminf(a, b), fminf(fmaxf(a, b), c));
+        uint32_t i = lo, j = hi;
+        for (;;) {
+            while (v[i] < piv) i++;
+            while (v[j] > piv) j--;
+            if (i >= j) break;
+            const float t = v[i];
+            v[i++] = v[j];
+            v[j--] = t;
+        }
+        if (k <= j) hi = j; /* [lo, j] <= piv <= [j + 1, hi] */
+        else lo = j + 1;
+    }
+    return v[k];
 }
 static float rep_errors(const double m[3][4], uint32_t n) { /* screen px; returns the median */
     static float sorted[REP_SAMPLES];
@@ -2448,16 +2509,11 @@ static float rep_errors(const double m[3][4], uint32_t n) { /* screen px; return
                                 : 1e9f;
         sorted[i] = s_rep_e[i];
     }
-    qsort(sorted, n, sizeof *sorted, cmp_float);
-    return n ? sorted[n / 2] : 1e9f;
+    return n ? nth_float(sorted, n, n / 2) : 1e9f;
 }
 static float s_rep_shift[REP_SAMPLES];
 static struct { uint32_t seq, n; float med, p90, ang, tr; } s_shift[256];
 static uint32_t s_shift_n;
-static int shift_cmp(const void* a, const void* b) {
-    const float x = *(const float*)a, y = *(const float*)b;
-    return x < y ? -1 : x > y;
-}
 static void pc_shift_note(uint64_t os, uint64_t ns, uint32_t n) {
     (void)os;
     for (uint32_t i = 0; i < n; i++) {
@@ -2465,12 +2521,11 @@ static void pc_shift_note(uint64_t os, uint64_t ns, uint32_t n) {
         const float dy = s_rep_a[i].y / s_rep_a[i].z - s_rep_b[i].y / s_rep_b[i].z;
         s_rep_shift[i] = sqrtf(dx * dx + dy * dy);
     }
-    if (n) qsort(s_rep_shift, n, sizeof s_rep_shift[0], shift_cmp);
     const uint32_t k = s_shift_n++ & 255;
     s_shift[k].seq = (uint32_t)ns;
     s_shift[k].n = n;
-    s_shift[k].med = n ? s_rep_shift[n / 2] : -1;
-    s_shift[k].p90 = n ? s_rep_shift[n * 9 / 10] : -1;
+    s_shift[k].med = n ? nth_float(s_rep_shift, n, n / 2) : -1;
+    s_shift[k].p90 = n ? nth_float(s_rep_shift, n, n * 9 / 10) : -1;
     s_shift[k].ang = s_shift[k].tr = -1;
 }
 /* The map takes newer records p = K v to older ones (K: the projection, H on the diagonal and OFX, OFY in the z
@@ -2505,7 +2560,7 @@ static void pc_cam_note(const double m[3][4]) {
     const uint32_t k = (s_shift_n - 1) & 255;
     s_shift[k].ang = (float)(acos(c) * 180.0 / 3.14159265358979);
     s_shift[k].tr = (float)sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
-    s_rep_ang = acos(c) * 180.0 / 3.14159265358979;
+    s_rep_ang = fmax(s_rep_ang, acos(c) * 180.0 / 3.14159265358979); /* the larger turn of the two views */
 }
 /* Porsche: the countdown also cuts between two side-on close-ups of different cars (Stuttgart, race tick about 125:
  * the blue car's to the white car's). The camera turns little across it and the track still fits one camera
@@ -2515,7 +2570,7 @@ static void pc_cam_note(const double m[3][4]) {
  * jump of the cars' paired corners (screen px) above PC_CAR_JUMP, every car with 24 paired corners counted, is a
  * cut. Debug: mod_cmd pc_scene carjump [N]. */
 #define PC_CAR_JUMP 60.0f
-static float s_car_jump_px = PC_CAR_JUMP, s_jump_buf[4096];
+static float s_car_jump_px = PC_CAR_JUMP;
 static struct { uint32_t seq, n; float med; } s_jumps[64];
 static uint32_t s_njumps;
 static uint64_t s_car_cuts;
@@ -2528,28 +2583,31 @@ static int car_jump_cut(const Rec* old, const Rec* nw) {
     if ((int8_t)((psx_mod_read_word(PC_RACE_PHASE & ~3u) >> ((PC_RACE_PHASE & 3u) * 8)) & 0xFFu) != 1) return 0;
     /* Per car (s_wheel_car): a car passing close to the camera moves fast on its own while the rest hold still,
      * so a cut needs every car with enough paired corners to jump; the smallest car median is the measure. */
-    float med = -1;
-    uint32_t total = 0, mcar = 9;
-    for (uint32_t car = 0; car < 8u; car++) {
-        uint32_t n = 0;
-        for (uint32_t i = 0; i < nw->ntris && n < 4096u; i++) {
-            const Tri* t = &nw->tris[i];
-            if (!t->grp || t->world) continue;
-            const int slot = car_slot(t->grp);
-            if (slot < 0 || s_wheel_car[slot] != car) continue;
-            for (int k = 0; k < 3 && n < 4096u; k++) {
-                if (!t->tok[k] || t->p[k].z < 16.0f) continue;
-                const uint32_t hh = map_find(old, t->tok[k]);
-                if (hh == MAP_SIZE || old->key[hh] != t->tok[k] || old->amb[hh] == 1 || old->val[hh].z < 16.0f) continue;
-                const float dx = t->p[k].x / t->p[k].z - old->val[hh].x / old->val[hh].z;
-                const float dy = t->p[k].y / t->p[k].z - old->val[hh].y / old->val[hh].z;
-                s_jump_buf[n++] = sqrtf(dx * dx + dy * dy);
-            }
+    static float jump[16][1024]; /* by car (+ 8 in the second view) */
+    uint32_t cnt[16] = {0};
+    for (uint32_t i = 0; i < nw->ntris; i++) {
+        const Tri* t = &nw->tris[i];
+        if (!t->grp || t->world) continue;
+        const int slot = car_slot(t->grp);
+        if (slot < 0) continue;
+        const uint32_t car = s_wheel_car[slot];
+        for (int k = 0; k < 3 && cnt[car] < 1024u; k++) {
+            if (!t->tok[k] || t->p[k].z < 16.0f) continue;
+            const uint32_t hh = map_find(old, t->tok[k]);
+            if (hh == MAP_SIZE || old->key[hh] != t->tok[k] || old->amb[hh] == 1 || old->val[hh].z < 16.0f) continue;
+            const float dx = t->p[k].x / t->p[k].z - old->val[hh].x / old->val[hh].z;
+            const float dy = t->p[k].y / t->p[k].z - old->val[hh].y / old->val[hh].z;
+            jump[car][cnt[car]++] = sqrtf(dx * dx + dy * dy);
         }
+    }
+    float med = -1;
+    uint32_t total = 0, mcar = 99;
+    for (uint32_t car = 0; car < 16u; car++) {
+        const uint32_t n = cnt[car];
         if (n < 24u) continue;
         total += n;
-        qsort(s_jump_buf, n, sizeof s_jump_buf[0], cmp_float);
-        if (med < 0 || s_jump_buf[n / 2] < med) { med = s_jump_buf[n / 2]; mcar = car; }
+        const float m = nth_float(jump[car], n, n / 2);
+        if (med < 0 || m < med) { med = m; mcar = car; }
     }
     const uint32_t n = total;
     const uint32_t j = s_njumps++ & 63u;
@@ -2562,18 +2620,17 @@ static int car_jump_cut(const Rec* old, const Rec* nw) {
     }
     return med > s_car_jump_px;
 }
-static void rep_fit(const Rec* old, const Rec* nw) {
+static void rep_fit_view(const Rec* old, const Rec* nw, uint32_t view) {
+    RepFit* rf = &s_rep[view];
     const uint64_t os = atomic_load(&old->seq), ns = atomic_load(&nw->seq);
-    if (s_rep.old_seq == os && s_rep.nw_seq == ns) return;
-    s_rep.old_seq = os;
-    s_rep.nw_seq = ns;
-    s_rep.ok = s_rep.inv_ok = 0;
-    s_rep_ang = -1;
+    rf->old_seq = os;
+    rf->nw_seq = ns;
+    rf->ok = rf->inv_ok = 0;
     s_reps.fits++;
     uint32_t n = 0;
     for (uint32_t i = 0; i < nw->ntris && n < REP_SAMPLES; i++) {
         const Tri* t = &nw->tris[i];
-        if (!t->world || t->ax != nw->ax || t->ay != nw->ay) continue;
+        if (!t->world || t->view != view || t->ax != nw->ax || t->ay != nw->ay) continue;
         for (int k = 0; k < 3 && n < REP_SAMPLES; k++) {
             if (!(t->world & (1u << k)) || !t->tok[k] || t->p[k].z < 16.0f) continue;
             const uint32_t hh = map_find(old, t->tok[k]);
@@ -2592,11 +2649,11 @@ static void rep_fit(const Rec* old, const Rec* nw) {
     const float lim = fmaxf(1.0f, 3.0f * med);
     for (uint32_t i = 0; i < n; i++) use[i] = s_rep_e[i] <= lim;
     if (!rep_solve(use, n, m)) return;
-    s_rep.median = rep_errors(m, n);
-    s_rep.n = n;
-    if (s_rep.median > 1.0f) return; /* not one camera motion: leave it to the field */
-    memcpy(s_rep.m, m, sizeof m);
-    s_rep.ok = 1;
+    rf->median = rep_errors(m, n);
+    rf->n = n;
+    if (rf->median > 1.0f) return; /* not one camera motion: leave it to the field */
+    memcpy(rf->m, m, sizeof m);
+    rf->ok = 1;
     pc_cam_note(m);
     s_reps.ok++;
     /* The inverse (older record -> newer) carries level geometry that only the older frame drew forward. */
@@ -2608,10 +2665,17 @@ static void rep_fit(const Rec* old, const Rec* nw) {
                             {(f * g - d * k) / det, (a * k - c * g) / det, (c * d - a * f) / det},
                             {(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det}};
     for (int o = 0; o < 3; o++) {
-        for (int j = 0; j < 3; j++) s_rep.inv[o][j] = r[o][j];
-        s_rep.inv[o][3] = -(r[o][0] * m[0][3] + r[o][1] * m[1][3] + r[o][2] * m[2][3]);
+        for (int j = 0; j < 3; j++) rf->inv[o][j] = r[o][j];
+        rf->inv[o][3] = -(r[o][0] * m[0][3] + r[o][1] * m[1][3] + r[o][2] * m[2][3]);
     }
-    s_rep.inv_ok = 1;
+    rf->inv_ok = 1;
+}
+static void rep_fit(const Rec* old, const Rec* nw) {
+    if (s_rep[0].old_seq == atomic_load(&old->seq) && s_rep[0].nw_seq == atomic_load(&nw->seq)) return;
+    s_rep_ang = -1;
+    rep_fit_view(old, nw, 0);
+    s_rep[1].ok = s_rep[1].inv_ok = 0;
+    if (nw->views & 2) rep_fit_view(old, nw, 1);
 }
 /* The older frame's position of a tagged vertex: 'L' its own, 'D' rebuilt from its subdivision parents, 'R'
  * level geometry moved back with the camera, 'A' ambiguous, 'T' none. */
@@ -2630,31 +2694,39 @@ static void old_offset(const Rec* old, uint32_t hh, const Tri* t, float* dx, flo
  * corners. */
 #define OTRI_SIZE 65536u
 #define OTRI_DUP UINT32_MAX
-static struct { uint64_t key; uint32_t idx; } s_otri[OTRI_SIZE];
+static struct { uint64_t key; uint32_t idx, gen; } s_otri[OTRI_SIZE]; /* an entry counts when gen is s_otri_gen */
 static uint64_t s_otri_seq;
+static uint32_t s_otri_gen;
 static uint64_t tri_key(const Tri* t);
 static void otri_build(const Rec* old) {
     const uint64_t seq = atomic_load(&old->seq);
     if (seq == s_otri_seq) return;
     s_otri_seq = seq;
-    memset(s_otri, 0, sizeof s_otri);
+    if (!++s_otri_gen) { memset(s_otri, 0, sizeof s_otri); s_otri_gen = 1; }
     for (uint32_t i = 0; i < old->ntris; i++) {
         const Tri* t = &old->tris[i];
         if (t->ax != old->ax || t->ay != old->ay || t->proj != 7 || !t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
         const uint64_t k = tri_key(t);
         uint32_t h = (uint32_t)(k ^ (k >> 32)) & (OTRI_SIZE - 1);
-        for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].key && s_otri[h].key != k; n++) h = (h + 1) & (OTRI_SIZE - 1);
-        if (s_otri[h].key == k) s_otri[h].idx = OTRI_DUP;
-        else { s_otri[h].key = k; s_otri[h].idx = i; }
+        for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].gen == s_otri_gen && s_otri[h].key != k; n++) h = (h + 1) & (OTRI_SIZE - 1);
+        if (s_otri[h].gen == s_otri_gen) s_otri[h].idx = OTRI_DUP;
+        else { s_otri[h].key = k; s_otri[h].idx = i; s_otri[h].gen = s_otri_gen; }
     }
 }
 static const Tri* otri_find(const Rec* old, const Tri* t) {
     if (s_otri_seq != atomic_load(&old->seq) || !t->tok[0] || !t->tok[1] || !t->tok[2]) return NULL;
+    /* Asked again for each corner of a triangle: keep the last answer. */
+    static struct { uint64_t tok[3]; uint32_t gen; const Tri* found; } last;
+    if (last.gen == s_otri_gen && !memcmp(last.tok, t->tok, sizeof last.tok)) return last.found;
     const uint64_t k = tri_key(t);
     uint32_t h = (uint32_t)(k ^ (k >> 32)) & (OTRI_SIZE - 1);
-    for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].key; n++, h = (h + 1) & (OTRI_SIZE - 1))
-        if (s_otri[h].key == k) return s_otri[h].idx == OTRI_DUP ? NULL : &old->tris[s_otri[h].idx];
-    return NULL;
+    const Tri* found = NULL;
+    for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].gen == s_otri_gen; n++, h = (h + 1) & (OTRI_SIZE - 1))
+        if (s_otri[h].key == k) { found = s_otri[h].idx == OTRI_DUP ? NULL : &old->tris[s_otri[h].idx]; break; }
+    memcpy(last.tok, t->tok, sizeof last.tok);
+    last.gen = s_otri_gen;
+    last.found = found;
+    return found;
 }
 static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok, const P3* pn, int world, P3* q) {
     const Tri* ot = otri_find(old, t);
@@ -2679,8 +2751,8 @@ static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok
          * from the camera's motion. Drawn at the newer position instead, a door frame's corner left a dark sliver
          * beside its lerped neighbours in between. */
         if (old->amb[hh] == 1) {
-            if (!world || !s_rep.ok) return 'A';
-            rep_apply(s_rep.m, pn, q);
+            if (!world || !s_rep[t->view].ok) return 'A';
+            rep_apply(s_rep[t->view].m, pn, q);
             return 'R';
         }
         *q = old->val[hh];
@@ -2697,8 +2769,8 @@ static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok
             return 'D';
         }
     }
-    if (world && s_rep.ok) {
-        rep_apply(s_rep.m, pn, q);
+    if (world && s_rep[t->view].ok) {
+        rep_apply(s_rep[t->view].m, pn, q);
         return 'R';
     }
     return 'T';
@@ -3219,9 +3291,10 @@ static int s_mark; /* debug (mod_cmd pc_scene mark1): 6x6 corner marker in in-be
 static struct { uint64_t frames, tris, no_map; } s_under;
 #define TRISET_BITS 16
 #define TRISET_SIZE (1u << TRISET_BITS)
-static uint64_t s_triset[TRISET_SIZE];
-static uint32_t s_triset_idx[TRISET_SIZE]; /* the newer frame's first triangle with that key */
+static struct { uint64_t key; uint32_t idx, gen; } s_triset[TRISET_SIZE]; /* idx: the newer frame's first triangle with that
+                                                                         * key; counts when gen is s_triset_gen */
 static uint64_t s_triset_seq;
+static uint32_t s_triset_gen;
 static uint64_t tri_key(const Tri* t) {
     uint64_t a = t->tok[0], b = t->tok[1], c = t->tok[2], s;
     if (a > b) { s = a; a = b; b = s; }
@@ -3234,22 +3307,24 @@ static void triset_build(const Rec* nw) {
     const uint64_t seq = atomic_load(&nw->seq);
     if (seq == s_triset_seq) return;
     s_triset_seq = seq;
-    memset(s_triset, 0, sizeof s_triset);
+    if (!++s_triset_gen) { memset(s_triset, 0, sizeof s_triset); s_triset_gen = 1; }
     for (uint32_t i = 0; i < nw->ntris; i++) {
         const Tri* t = &nw->tris[i];
         if (!t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
         const uint64_t k = tri_key(t);
         uint32_t h = (uint32_t)k & (TRISET_SIZE - 1);
-        for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h] && s_triset[h] != k; probe++)
+        for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h].gen == s_triset_gen && s_triset[h].key != k; probe++)
             h = (h + 1) & (TRISET_SIZE - 1);
-        if (!s_triset[h]) s_triset_idx[h] = i;
-        s_triset[h] = k;
+        if (s_triset[h].gen == s_triset_gen) continue;
+        s_triset[h].key = k;
+        s_triset[h].idx = i;
+        s_triset[h].gen = s_triset_gen;
     }
 }
 static uint32_t triset_find(uint64_t k) { /* the newer frame's index, UINT32_MAX: none */
     uint32_t h = (uint32_t)k & (TRISET_SIZE - 1);
-    for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h]; probe++) {
-        if (s_triset[h] == k) return s_triset_idx[h];
+    for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h].gen == s_triset_gen; probe++) {
+        if (s_triset[h].key == k) return s_triset[h].idx;
         h = (h + 1) & (TRISET_SIZE - 1);
     }
     return UINT32_MAX;
@@ -3334,9 +3409,9 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
                     dxs[k] = nw->gx[hh] + nw->odx[hh] - gx;
                     dys[k] = nw->gy[hh] + nw->ody[hh] - gy;
                     has[k] = 1;
-                } else if ((t->proj >> k & 1) && t->p[k].z > 16.0f && s_rep.inv_ok) {
+                } else if ((t->proj >> k & 1) && t->p[k].z > 16.0f && s_rep[t->view].inv_ok) {
                     P3 pn;
-                    rep_apply(s_rep.inv, &t->p[k], &pn);
+                    rep_apply(s_rep[t->view].inv, &t->p[k], &pn);
                     if (pn.z > 16.0f) {
                         dxs[k] = pn.x / pn.z - t->p[k].x / t->p[k].z;
                         dys[k] = pn.y / pn.z - t->p[k].y / t->p[k].z;
@@ -3359,7 +3434,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
                 P3 pn;
                 const uint32_t hh = t->tok[k] ? map_find(nw, t->tok[k]) : MAP_SIZE;
                 if (hh != MAP_SIZE && nw->key[hh] == t->tok[k] && nw->amb[hh] != 1) pn = nw->val[hh];
-                else if (s_rep.inv_ok) rep_apply(s_rep.inv, &q, &pn);
+                else if (s_rep[t->view].inv_ok) rep_apply(s_rep[t->view].inv, &q, &pn);
                 else { s_under.no_map++; ok = 0; break; }
                 cv[k].p.x = (float)(q.x + (pn.x - q.x) * alpha);
                 cv[k].p.y = (float)(q.y + (pn.y - q.y) * alpha);
@@ -3548,7 +3623,7 @@ static void late_prep(const Rec* old, const Rec* nw) {
         for (int k = 0; k < 3 && ok; k++) {
             const uint32_t hh = u->tok[k] ? map_find(old, u->tok[k]) : MAP_SIZE;
             if (hh != MAP_SIZE && old->key[hh] == u->tok[k] && old->amb[hh] != 1) s_lp.uo[j][k] = old->val[hh];
-            else if (s_rep.ok) rep_apply(s_rep.m, &u->p[k], &s_lp.uo[j][k]);
+            else if (s_rep[u->view].ok) rep_apply(s_rep[u->view].m, &u->p[k], &s_lp.uo[j][k]);
             else ok = 0;
         }
         s_lp.old_ok[j] = (uint8_t)(ok && late_box(s_lp.uo[j], &s_lp.ob[j]));
@@ -3557,10 +3632,9 @@ static void late_prep(const Rec* old, const Rec* nw) {
 /* The full scan (before late_prep), kept for the debug check "lc1": both must return the same anchor. */
 static uint32_t late_anchor_full(const Tri* t, const Rec* old, const Rec* nw, uint32_t anchor, const LatePts* sn,
                                  const LatePts* so, int in_new, int in_old) {
-    (void)t;
     for (uint32_t j = 0; j < anchor && j < nw->ntris; j++) {
         const Tri* u = &nw->tris[j];
-        if (u->list != nw->main_list || u->kind != 1 || u->proj != 7 || u->zero || u->m.semi >= 0) continue;
+        if (u->list != nw->main_list || u->kind != 1 || u->proj != 7 || u->zero || u->m.semi >= 0 || u->view != t->view) continue;
         if (in_new && late_covers(u->p, sn)) return j;
         if (!in_old) continue;
         P3 uo[3];
@@ -3568,7 +3642,7 @@ static uint32_t late_anchor_full(const Tri* t, const Rec* old, const Rec* nw, ui
         for (int k = 0; k < 3 && ok; k++) {
             const uint32_t hh = u->tok[k] ? map_find(old, u->tok[k]) : MAP_SIZE;
             if (hh != MAP_SIZE && old->key[hh] == u->tok[k] && old->amb[hh] != 1) uo[k] = old->val[hh];
-            else if (s_rep.ok) rep_apply(s_rep.m, &u->p[k], &uo[k]);
+            else if (s_rep[u->view].ok) rep_apply(s_rep[u->view].m, &u->p[k], &uo[k]);
             else ok = 0;
         }
         if (ok && late_covers(uo, so)) return j;
@@ -3584,7 +3658,7 @@ static uint32_t late_anchor(const Tri* t, const Rec* old, const Rec* nw, uint32_
     for (int k = 0; k < 3; k++) {
         const uint32_t hh = map_find(nw, t->tok[k]);
         if (hh != MAP_SIZE && nw->key[hh] == t->tok[k] && nw->amb[hh] != 1) pn[k] = nw->val[hh];
-        else if (s_rep.inv_ok) rep_apply(s_rep.inv, &t->p[k], &pn[k]);
+        else if (s_rep[t->view].inv_ok) rep_apply(s_rep[t->view].inv, &t->p[k], &pn[k]);
         else return UINT32_MAX;
     }
     LatePts sn, so;
@@ -3598,10 +3672,9 @@ static uint32_t late_anchor(const Tri* t, const Rec* old, const Rec* nw, uint32_
 }
 static uint32_t late_anchor_boxed(const Tri* t, const Rec* old, const Rec* nw, uint32_t anchor, const LatePts* sn,
                                   const LatePts* so, int in_new, int in_old) {
-    (void)t;
     (void)old;
     for (uint32_t j = 0; j < anchor && j < nw->ntris; j++) {
-        if (!s_lp.cand[j]) continue;
+        if (!s_lp.cand[j] || nw->tris[j].view != t->view) continue;
         s_ph_scan++;
         if (in_new && (s_lp.cand[j] & 2) && late_in_box(&s_lp.nb[j], sn) && late_covers(nw->tris[j].p, sn)) return j;
         if (in_old && s_lp.old_ok[j] && late_in_box(&s_lp.ob[j], so) && late_covers(s_lp.uo[j], so)) return j;
@@ -3838,7 +3911,41 @@ static int gone_turned(const Rec* old, const Rec* nw, const Tri* t, const PsxPre
  * letters) and the triangle's colour. */
 static int s_str_on;
 static struct { uint64_t tris, stretched, how[9]; float worst; char e[8][200]; int ne; } s_str;
+/* The same for every textured triangle by its drawn positions, older-only ones (kind 3) included: far larger on
+ * screen than both game frames draw it (mod_cmd pc_scene spike; counted while str1 is on). */
+static struct { uint64_t tris, hits; char e[12][260]; uint32_t ne; } s_spike;
+static float tri_extent(const float* x, const float* y) {
+    const float lx = fminf(x[0], fminf(x[1], x[2])), hx = fmaxf(x[0], fmaxf(x[1], x[2]));
+    const float ly = fminf(y[0], fminf(y[1], y[2])), hy = fmaxf(y[0], fmaxf(y[1], y[2]));
+    return fmaxf(hx - lx, hy - ly);
+}
+static void spike_measure(const Rec* old, const Rec* nw, uint32_t n) {
+    for (uint32_t j = 0; j < n; j++) {
+        const PsxPresentationTriangle* o = &s_out_tri[j];
+        const uint32_t kind = (uint32_t)(o->identity >> 32), i = (uint32_t)o->identity;
+        const Rec* r = kind ? old : nw;
+        if ((kind && kind != 3) || i >= r->ntris) continue;
+        const Tri* t = &r->tris[i];
+        if (!t->textured || t->kind != 1) continue;
+        const Tri* ot = kind ? NULL : otri_find(old, t);
+        float x[3], y[3], ox[3] = {0}, oy[3] = {0};
+        for (int k = 0; k < 3; k++) {
+            x[k] = (float)o->vertices[k].x; y[k] = (float)o->vertices[k].y;
+            if (ot) { ox[k] = ot->gx[k]; oy[k] = ot->gy[k]; }
+        }
+        const float li = tri_extent(x, y), ln = tri_extent(t->gx, t->gy), lo = ot ? tri_extent(ox, oy) : 0;
+        s_spike.tris++;
+        if (li <= fmaxf(ln, lo) * 1.5f + 16.0f) continue;
+        s_spike.hits++;
+        snprintf(s_spike.e[s_spike.ne++ % 12], sizeof s_spike.e[0],
+                 "kind%u addr%08X proj%u far%u world%u near%.0f sat%u ib %.0f old %.0f new %.0f n[%.0f,%.0f,%.0f %.0f,%.0f,%.0f "
+                 "%.0f,%.0f,%.0f] i[%.0f,%.0f %.0f,%.0f %.0f,%.0f]", kind, t->addr, t->proj, t->far, t->world, t->near_z,
+                 t->sat, li, lo, ln, t->gx[0], t->gy[0], t->p[0].z, t->gx[1], t->gy[1], t->p[1].z, t->gx[2], t->gy[2],
+                 t->p[2].z, x[0], y[0], x[1], y[1], x[2], y[2]);
+    }
+}
 static void stretch_measure(const Rec* old, const Rec* nw, uint32_t n) {
+    spike_measure(old, nw, n);
     for (uint32_t j = 0; j < n; j++) {
         const PsxPresentationTriangle* o = &s_out_tri[j];
         if (o->identity >> 32 || (uint32_t)o->identity >= nw->ntris) continue;
@@ -4249,7 +4356,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     }
     PH(1);
     rep_fit(old, nw);
-    if (s_cut_deg > 0 && s_rep.ok && s_rep_ang > s_cut_deg) { /* a camera cut: the game frame instead */
+    if (s_cut_deg > 0 && s_rep_ang > s_cut_deg) { /* a camera cut: the game frame instead */
         s_pv.cut++;
         s_cam_cuts++;
         return 0;
@@ -5596,6 +5703,15 @@ static int command(const char* args, char* reply, int cap) {
         memset(&s_str, 0, sizeof s_str);
         return snprintf(reply, (size_t)cap, "{\"str\":%d}", s_str_on);
     }
+    if (args && !strcmp(args, "spike")) {
+        int o = snprintf(reply, (size_t)cap, "{\"tris\":%llu,\"hits\":%llu,\"e\":[", (unsigned long long)s_spike.tris,
+                         (unsigned long long)s_spike.hits);
+        for (uint32_t i = 0; i < s_spike.ne && i < 12 && o < cap - 280; i++)
+            o += snprintf(reply + o, (size_t)(cap - o), "%s\"%s\"", i ? "," : "", s_spike.e[i]);
+        o += snprintf(reply + o, (size_t)(cap - o), "]}");
+        memset(&s_spike, 0, sizeof s_spike);
+        return o;
+    }
     if (args && !strcmp(args, "str")) {
         int o = snprintf(reply, (size_t)cap, "{\"on\":%d,\"tris\":%llu,\"stretched\":%llu,\"worst\":%.1f,"
                          "\"how\":\"L%llu T%llu A%llu P%llu D%llu R%llu\",\"e\":[", s_str_on,
@@ -5814,7 +5930,7 @@ static int command(const char* args, char* reply, int cap) {
         (unsigned long long)(r ? r->texture : 0), r ? r->n_check : 0, r ? r->n_set : 0, r ? r->n_semi : 0,
         r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_nat.verts, (unsigned long long)s_nat.moved,
         (unsigned long long)s_nat.far, (unsigned long long)s_nat.welded, (unsigned long long)s_clip.tris,
-        (unsigned long long)s_clip.out, (unsigned long long)s_scr_near, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_rep.n, (double)s_rep.median, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
+        (unsigned long long)s_clip.out, (unsigned long long)s_scr_near, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_rep[0].n, (double)s_rep[0].median, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
         (unsigned long long)s_subs.corners, (unsigned long long)s_subs.tagged, (unsigned long long)s_subs.unplaced,
         (unsigned long long)s_pv.calls,
         (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept, (unsigned long long)s_pv.paired, (unsigned long long)s_pv.pair_moved,
@@ -6070,6 +6186,7 @@ PSX_MOD_CONSTRUCTOR(pc_register_scene) {
     (void)psx_mod_register_vblank_plugin(ID, gov_vblank);
     (void)psx_mod_register_savestate_plugin(ID, gov_restore);
     (void)psx_mod_register_instruction_plugin(ID, 0x80049830u, 0x0040F809u, ot_dma_env); /* DrawOTagEnv: jalr v0 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80021FDCu, 0x27BDFFC8u, view_start); /* addiu sp,sp,-56 */
     (void)psx_mod_register_instruction_plugin(ID, 0x800496ACu, 0x0040F809u, ot_dma_2p);  /* DrawOTag: jalr v0 */
     { const char* e = getenv("PC_2P_60"); s_2p_on = !(e && !strcmp(e, "0")); }
     for (size_t i = 0; i < sizeof PC_SITES / sizeof PC_SITES[0]; i++)

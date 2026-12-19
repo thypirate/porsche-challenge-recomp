@@ -38,6 +38,8 @@ strict = true
 # and DrawOTag (first line), then the race renderers' entries and every swc2 SXY store
 # (analysis/phase3/smooth/sites.json, local).
 mod_instruction_sites = ["0x80049664", "0x800496AC", "0x80049830", "0x8001FFC8", "0x80020134", "0x80020138", "0x8002013C",
+                         # src/pc_detail.c: the attract demo's view distance
+                         "0x80039C44", "0x8003A47C",
                          "0x800202F0", "0x800202F4", "0x800202F8", "0x8002031C", "0x80020420", "0x80020528",
                          "0x8002052C", "0x80020530", "0x800206B4", "0x800206B8", "0x800206BC", "0x800206F8",
                          "0x800208E8", "0x800208EC", "0x800208F0", "0x80020A58", "0x80020A5C", "0x80020A60",

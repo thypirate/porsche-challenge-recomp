@@ -14,6 +14,14 @@
  * (0x8004C0D4) that cuts the scene near depth 32,000, while the GTE saturates only at 65,535. "Far" halves ZSF3 and
  * ZSF4 at the start of every race view (0x80021FDC), so the same table holds twice the depth.
  *
+ * TV-camera views (the attract demo; 0x8003A47C, called from 0x8002D324) build their own segment list instead
+ * (0x8003A084 -> 0x80039BD4, list *0x800CC3DC, count 0x800CAC84, sized for every segment of the track): from the
+ * camera's segment, up to 6 steps per direction (5 in one mode), stopping early where the camera cannot see. The
+ * visible list (0x8009C844) stays empty there, so neither the walk nor the depth hooks above ran: the demo kept the
+ * original view (observed 2026-12-17: demo list 9 segments typical, 13 max, over 30 s). "Far" raises the step limit
+ * to PC_DEMO_WALK and halves the depth scale at the TV view's start too. The list is filled into the same 24-slot
+ * cache, nearest segment first, one per frame.
+ *
  * Car detail. The car draw (0x80027914) skips the lights and some parts beyond 2000 units (distance squared
  * compared with 4,000,000 at 0x80027B50) and the wheels beyond ~3162 units (10,000,000 at 0x80027B5C). "Full"
  * lifts both limits, so every drawn car keeps its wheels and lights at any distance.
@@ -57,6 +65,7 @@
 #define PC_BACK_FAR   5           /* segments kept unpacked behind in "far" (original 10) */
 #define PC_WANT_DEPTH 0x8005D910u /* s32: recursion depth of the unpack-list walk */
 #define PC_TRAVEL_DIR 0x8009C820u /* s32: 1 or 2, the car's direction along the track (set by the draw list) */
+#define PC_DEMO_WALK  10          /* TV-camera walk steps per direction in "far" (original 6, or 5) */
 
 #define PC_HEAP_LOW   0x8005E9B8u /* u32: the game's bump heap pointer (0x8003FAC8 allocates from it) */
 #define PC_SLOT_BASE  0x800D4DE4u /* car model slots: + level * 0x1D0 + slot * 0x74 */
@@ -122,6 +131,16 @@ static void view_start(struct CPUState* cpu, uint32_t a) {
     gte_write_ctrl(cpu, 29, far ? ZSF3_ORIG / 2u : ZSF3_ORIG);
     gte_write_ctrl(cpu, 30, far ? ZSF4_ORIG / 2u : ZSF4_ORIG);
     set = far;
+}
+
+/* 0x80039C44 andi s1,s0,0xFFFF: TV-camera walk (0x80039BD4) after its step limit is stored at sp+40. */
+static uint64_t s_demo_walks;
+static void demo_walk(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!s_view || rd8(PC_PLAYERS) != 1) return;
+    const uint32_t at = cpu->gpr[REG_SP] + 40u;
+    if ((int32_t)rd32(at) < PC_DEMO_WALK && (int32_t)rd32(at) > 0) psx_mod_write_word(at, PC_DEMO_WALK);
+    s_demo_walks++;
 }
 
 /* 0x8002BDA8 blez $s6: $s6 = length of an unpack-list walk (0x8002BD10, from 0x8002BF34: travel directions 1/2
@@ -266,18 +285,18 @@ static int option_changed(const char* option_id, const char* value) {
 
 static int command(const char* args, char* reply, int cap) {
     if (args && !strcmp(args, "reset")) {
-        s_walks = s_raised = s_stopped = s_car_lifts = s_list_max = 0;
+        s_walks = s_raised = s_stopped = s_car_lifts = s_list_max = s_demo_walks = 0;
         s_copies = s_forced = s_extra = 0;
         return snprintf(reply, (size_t)cap, "{\"reset\":1}");
     }
     return snprintf(reply, (size_t)cap,
                     "{\"view\":%d,\"car_full\":%d,\"walks\":%llu,\"raised\":%llu,\"stopped\":%llu,\"list_max\":%llu,"
                     "\"car_lifts\":%llu,\"ram8\":%d,\"models\":%d,\"copies\":%llu,\"ext_used\":%u,\"forced\":%llu,"
-                    "\"extra\":%llu}",
+                    "\"extra\":%llu,\"demo_walks\":%llu}",
                     s_view, s_car_full, (unsigned long long)s_walks, (unsigned long long)s_raised,
                     (unsigned long long)s_stopped, (unsigned long long)s_list_max, (unsigned long long)s_car_lifts, psx_ram_8mb_active(), models_on(),
                     (unsigned long long)s_copies, (unsigned)(s_ext - PC_EXT_BASE), (unsigned long long)s_forced,
-                    (unsigned long long)s_extra);
+                    (unsigned long long)s_extra, (unsigned long long)s_demo_walks);
 }
 
 PSX_MOD_CONSTRUCTOR(pc_register_detail) {
@@ -288,6 +307,8 @@ PSX_MOD_CONSTRUCTOR(pc_register_detail) {
     (void)psx_mod_register_instruction_plugin(ID, 0x80021E2Cu, 0x0274102Au, walk_step);  /* slt v0,s3,s4 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80021FDCu, 0x27BDFFC8u, view_start); /* addiu sp,-0x38 */
     (void)psx_mod_register_instruction_plugin(ID, 0x8002BDA8u, 0x1AC0004Eu, want_start); /* blez s6 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80039C44u, 0x3211FFFFu, demo_walk);  /* andi s1,s0,0xFFFF */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8003A47Cu, 0x27BDFFE0u, view_start); /* TV view: addiu sp,-0x20 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80027B50u, 0x006A502Au, car_parts);  /* slt t2,v1,t2 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80027B5Cu, 0x00AA502Au, car_wheels); /* slt t2,a1,t2 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80026D3Cu, 0x00009821u, alloc_begin); /* addu s3,zr,zr */

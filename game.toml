@@ -69,7 +69,10 @@ mod_instruction_sites = ["0x80049664", "0x800496AC", "0x80049830", "0x8001FFC8",
                          "0x800393EC", "0x80039818", "0x8003981C", "0x80039820", "0x8003CBE4", "0x8003CD68",
                          "0x8003CD6C", "0x8003CD70", "0x8003CF28", "0x8003CF2C", "0x8003CF30", "0x8003CFA4",
                          "0x8003D1BC", "0x8003D1C0", "0x8003D1C4", "0x8003D384", "0x8003D388", "0x8003D38C",
-                         "0x8003D440"]
+                         "0x8003D440",
+                         # src/pc_road.c: road gaps next to the car
+                         "0x800226B8", "0x80022F04", "0x80023048", "0x800232C4", "0x800234B8", "0x80023E58",
+                         "0x80024218", "0x80024EE4", "0x80045E38"]
 
 [runtime]
 window_title = "PorscheChallenge Recompiled"

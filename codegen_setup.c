@@ -5,17 +5,6 @@
 
 #include "psxrecomp_codegen_host.h"
 
-/* The flavor the build kits build (packaging/kit/Build_From_Disc.cmd, build_from_disc.sh and
- * scripts/build_kit_cache.sh): ENHANCED execution, SDL3 (the PGXP hook flavor is always on in CMakeLists.txt).
- * Keep the lists in step. */
-static const char* const kRebuildCmakeExtra[] = {
-    "-DPSX_EXECUTION_PROFILE=ENHANCED",
-    "-DPSX_SDL_BACKEND=SDL3",
-    "-DPSX_PGXP_VARIANT=OFF",
-    "-DBUILD_TESTING=OFF",
-    NULL,
-};
-
 static const PsxrecompCodegenHostConfig kCodegenConfig = {
     .display_name = "Porsche Challenge",
     .project_root_env = "PORSCHECHALLENGERECOMP_PROJECT_ROOT",
@@ -40,7 +29,8 @@ static const PsxrecompCodegenHostConfig kCodegenConfig = {
         "Uses your legal disc with the local psxrecomp SDK to generate "
         "BIOS + game C. Rebuild into build-release/, then relaunch this "
         "setup exe (it forwards to the product build).",
-    .rebuild_cmake_extra = kRebuildCmakeExtra,
+    /* The flavor every player build gets: the kit's options file, read by `rebuild` (its windows: lines on Windows). */
+    .rebuild_cmake_options_file = "packaging/kit/cmake_options.txt",
 };
 
 void psx_game_codegen_setup_apply(RecompLauncherCGameInfo* gi) {

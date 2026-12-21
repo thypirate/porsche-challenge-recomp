@@ -55,9 +55,8 @@ if not defined BIOS %PY% psxrecomp\psxrecomp_cli.py generate --config game.toml 
 if defined BIOS %PY% psxrecomp\psxrecomp_cli.py generate --config game.toml --project-root "%CD%" --disc "%DISC%" --bios "%BIOS%"
 if errorlevel 1 goto failed
 
-rem The flavor of every build of this port: PGXP hooks (always on in CMakeLists.txt), ENHANCED execution, SDL3. Keep in step
-rem with build_from_disc.sh, scripts\build_kit_cache.sh and codegen_setup.c (kRebuildCmakeExtra).
-%PY% psxrecomp\psxrecomp_cli.py rebuild --config game.toml --project-root "%CD%" --build-dir build-release --exe-basename PorscheChallenge_Recompiled --no-pgo --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED --cmake-extra=-DPSX_SDL_BACKEND=SDL3 --cmake-extra=-DPSX_PGXP_VARIANT=OFF --cmake-extra=-DBUILD_TESTING=OFF --cmake-extra=-DPSX_GAME_VERSION=%VERSION%
+rem The flavor of every build of this port: packaging\kit\cmake_options.txt (rebuild applies its windows: lines here).
+%PY% psxrecomp\psxrecomp_cli.py rebuild --config game.toml --project-root "%CD%" --build-dir build-release --exe-basename PorscheChallenge_Recompiled --no-pgo --cmake-options-file packaging\kit\cmake_options.txt --cmake-extra=-DPSX_GAME_VERSION=%VERSION%
 if errorlevel 1 goto failed
 if not exist "build-release\PorscheChallenge_Recompiled.exe" goto failed
 

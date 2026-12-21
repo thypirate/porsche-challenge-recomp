@@ -34,12 +34,12 @@ TC_ARGS=()
 EMIT_ARGS=()
 VERIFY=1
 GAME_STEM="SCUS_941.87"   # CMakeLists.txt GEN_MARKER / GEN_FULL_GLOB
-# Must equal the player's rebuild (Build_From_Disc.cmd / build_from_disc.sh and codegen_setup.c's kRebuildCmakeExtra),
-# or the cache keys differ and nothing hits. PSX_MOD_DEVELOPER_CHANNEL defaults by the CI environment variable, which
-# a player does not set: pin the player's value so the CI-built cache matches.
-# (The PGXP hook flavor is always on in CMakeLists.txt, so it needs no flag here.)
-FLAVOR=(--cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED --cmake-extra=-DPSX_SDL_BACKEND=SDL3
-        --cmake-extra=-DPSX_PGXP_VARIANT=OFF --cmake-extra=-DBUILD_TESTING=OFF --cmake-extra=-DPSX_MOD_DEVELOPER_CHANNEL=ON)
+# FLAVOR must equal the player's rebuild, or the cache keys differ and nothing hits: the kit's own
+# packaging/kit/cmake_options.txt with its Windows lines (this script serves only the Windows kit; the path is taken
+# from --project-root, the kit copy being built). PSX_MOD_DEVELOPER_CHANNEL defaults by the CI environment variable,
+# which a player does not set: pin the player's value so the CI-built cache matches.
+FLAVOR=(--cmake-options-file packaging/kit/cmake_options.txt --cmake-options-platform windows
+        --cmake-extra=-DPSX_MOD_DEVELOPER_CHANNEL=ON)
 
 die() { echo "build_kit_cache: error: $*" >&2; exit 1; }
 
@@ -59,6 +59,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) die "the kit cache is built on
 KIT="$(cd "${KIT}" && pwd)"
 [[ -f "${KIT}/game.toml" && -f "${KIT}/psxrecomp/psxrecomp_cli.py" && -f "${KIT}/VERSION" ]] || die "${KIT} is not an extracted kit"
 [[ ! -e "${KIT}/kit-cache" && ! -e "${KIT}/build-recompiler" ]] || die "${KIT} already holds a kit cache (use a kit made without one)"
+[[ -f "${KIT}/packaging/kit/cmake_options.txt" ]] || die "${KIT} has no packaging/kit/cmake_options.txt"
 VERSION="$(tr -d '\r\n' < "${KIT}/VERSION")"
 TITLE_COMMIT="$(sed -n 's/^title //p' "${KIT}/KIT_MANIFEST.txt" 2>/dev/null | tr -d '\r')"
 [[ -n "${TITLE_COMMIT}" ]] || die "${KIT}/KIT_MANIFEST.txt names no title commit"

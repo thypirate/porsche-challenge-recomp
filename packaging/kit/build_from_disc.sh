@@ -85,15 +85,10 @@ GEN_ARGS=(generate --config game.toml --project-root "${KIT}" --disc "${DISC}")
 [[ -n "${BIOS}" ]] && GEN_ARGS+=(--bios "${BIOS}")
 "${PY}" psxrecomp/psxrecomp_cli.py "${GEN_ARGS[@]}" ${TOOLCHAIN_ARGS[@]+"${TOOLCHAIN_ARGS[@]}"}
 
-# The flavor of every build of this port: PGXP hooks (always on in CMakeLists.txt), ENHANCED execution, SDL3. Keep in step
-# with Build_From_Disc.cmd, scripts/build_kit_cache.sh and codegen_setup.c (kRebuildCmakeExtra).
+# The flavor of every build of this port: packaging/kit/cmake_options.txt (rebuild applies the lines for this platform).
 "${PY}" psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root "${KIT}" \
   --build-dir build-release --exe-basename "${EXE_NAME}" --no-pgo ${TOOLCHAIN_ARGS[@]+"${TOOLCHAIN_ARGS[@]}"} \
-  --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED \
-  --cmake-extra=-DPSX_SDL_BACKEND=SDL3 \
-  --cmake-extra=-DPSX_PGXP_VARIANT=OFF \
-  --cmake-extra=-DBUILD_TESTING=OFF \
-  "--cmake-extra=-DPSX_GAME_VERSION=${VERSION}"
+  --cmake-options-file packaging/kit/cmake_options.txt "--cmake-extra=-DPSX_GAME_VERSION=${VERSION}"
 
 EXE="${KIT}/build-release/${EXE_NAME}"
 [[ -x "${EXE}" ]] || die "build finished but ${EXE} is missing"

@@ -171,8 +171,6 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
 - `docs/RELEASING.md`: versions, the playtest zip, build kits and publishing. `CHANGELOG.md`: its version section becomes
   the release notes. `.github/workflows/`: `release.yml` builds, checks and publishes the kits, `check-release.yml`
   checks a published release; both are started by hand.
-- `framework_pins.txt`: a record of the submodule commits. Refresh it with `psxrecomp/tools/ci/record_pins.sh` after
-  every bump; `verify_pins.sh` checks it.
 - `scripts/`: this project's tools (release and kit scripts, `version.sh`, `smoke_boot.py`, `audit_exe.py`,
   `make_track_saves.py`). `psxrecomp/tools/` has the framework's tools; use those, don't reimplement.
 
@@ -214,5 +212,6 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   look settings, packaging): local clones `D:/workspace/_syphon-filter-1-recomp`,
   `D:/workspace/_syphon-filter-2-recomp` and `D:/workspace/_syphon-filter-3-recomp/syphon-filter-3-recomp`. Port
   the approach, then find every hook site in this game from its own code.
-- Bump the `psxrecomp` submodule deliberately, record why in `scratchpad.md`, and refresh `framework_pins.txt`.
+- Bump the `psxrecomp` submodule deliberately and record why in `scratchpad.md`. The submodule pointers are the only
+  record of the framework commits; `scripts/package_source_kit.sh` refuses a submodule checked out elsewhere.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.

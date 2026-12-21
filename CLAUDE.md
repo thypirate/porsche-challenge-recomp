@@ -204,9 +204,9 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   after every change or decision.
 - **Agent skills.** Load `ps1-recomp` before PSXRecomp work. It is a copy from `thypirate/psx-recomp-skills` in
   `.claude/skills/` and `.agents/skills/` (gitignored). Re-copy it after each skills release. A new worktree
-  doesn't get it from git, so copy it in too, and name it in every Codex brief. Load `porsche-challenge-engine`
+  doesn't get it from git, so copy it in too, and name it in every Codex brief. Load `team-soho-engine`
   (same repository and folders) with it for this game's engine: the packed code, overlays, race pacing, renderers
-  and feature hook sites. Copy, re-copy and name it in briefs the same way. The `syphon-filter-engine` skill does
+  and feature hook sites. Copy, re-copy and name it in briefs the same way. The `eidetic-engine` skill does
   not apply to this game.
 - **This port tests the general skill.** Where `ps1-recomp` is wrong, missing or Syphon Filter-biased, write a
   `[skill:ps1]` line at the start of a `scratchpad.md` entry, for the next skills harvest.

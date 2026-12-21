@@ -123,10 +123,12 @@ owner tests the kit and OKs it before anything is published.
 
 The Windows kit's main build path is `PorscheChallenge.exe` at its root: the framework's setup host (the runtime with no
 game C and only OpenBIOS, `-DPC_SETUP_HOST=ON`), whose first-run wizard runs `generate` and `rebuild` with the kit's
-flavor (`codegen_setup.c`), then starts `build-release/PorscheChallenge_Recompiled.exe` and forwards there from then
+flavor, then starts `build-release/PorscheChallenge_Recompiled.exe` and forwards there from then
 on. `Build_From_Disc.cmd` is the alternative (it needs Python 3.11+, or the Python the launcher's setup installed).
-`codegen_setup.c` only names the title, its folders and the kit's flavor (`kRebuildCmakeExtra`, kept in step with
-`Build_From_Disc.cmd`, `build_from_disc.sh` and `scripts/build_kit_cache.sh`); the wizard is the framework's own.
+`codegen_setup.c` only names the title and its folders; the wizard is the framework's own. The kit's flavor is
+`packaging/kit/cmake_options.txt`, which the wizard (`codegen_setup.c`'s `rebuild_cmake_options_file`), both player
+scripts, the kit cache and CI pass to `rebuild --cmake-options-file`. `scripts/check_kit_options.py` checks that every
+path still gets the same options; run it after touching any of them.
 
 ## 3. Publish
 

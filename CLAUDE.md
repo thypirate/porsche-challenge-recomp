@@ -168,6 +168,11 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   code and hooks"). `aot/`: the recipe for the packed game code.
 - `packaging/`: the build kit's player scripts and texts (`kit/`, `windows/HOW_TO_RUN.txt`); `release.toml`, `release/`
   and `linux/` are the framework's compiled-release recipe, which this project does not publish with.
+- The kit's build flavor (the cmake options of every player build) is in one file, `packaging/kit/cmake_options.txt`.
+  `Build_From_Disc.cmd`, `build_from_disc.sh`, `scripts/build_kit_cache.sh`, the CI compile check in `release.yml` and
+  the setup launcher's wizard (`codegen_setup.c`'s `rebuild_cmake_options_file`) all pass it to `psxrecomp_cli.py
+  rebuild --cmake-options-file`. `scripts/check_kit_options.py` fails when a path's effective options drift; run it
+  after touching any of them.
 - `docs/RELEASING.md`: versions, the playtest zip, build kits and publishing. `CHANGELOG.md`: its version section becomes
   the release notes. `.github/workflows/`: `release.yml` builds, checks and publishes the kits, `check-release.yml`
   checks a published release; both are started by hand.

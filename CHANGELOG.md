@@ -23,6 +23,12 @@ launcher.
   screen for the next track was shown wide, and both side bars swapped between the last race's two pictures every
   frame. The loading screen now stays 4:3 with black side bars until the new race draws its first frame.
 
+- **The cars sit still after the finish line.** After a race ends, the car in front of the camera shook by a pixel
+  or two every frame: its headlights and wheel arches flickered, and a dark wedge beside the front wheel (its
+  shadow) jumped. The game stores the car's tilt and its shadow in coarse steps then, and they flicked back and
+  forth. The port now draws the car and its shadow from a smoothed copy of those values; the race itself, the
+  physics and the results are unchanged. `PC_CAR_STEADY=0` turns it off for a test run.
+
 ## [0.1.0] - 2026-12-19
 
 The first release.

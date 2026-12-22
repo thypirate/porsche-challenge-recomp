@@ -55,10 +55,16 @@
  * Not while the camera is inside the car's outline (near_inside): the countdown camera moves through a car (USA, "2"),
  * and the faces the game leaves out there would cover the view.
  *
+ * Steady cars after the finish. Once the race is over the cars' tilt and their place in the view round by a step from
+ * frame to frame, and in the close results views the car shook by a screen row (headlights and wheel arches flickered;
+ * recording 2026-12-22 14-20-47). The draw takes a running mean of both (steady_in, steady_shift); PC_CAR_STEADY=0 turns
+ * it off for a test run.
+ *
  * Both options are on ("far", "full") by default; "original" restores the game's own behaviour. PC_VIEW=<segments> and PC_CAR_DETAIL=1/0 override the launcher
  * for a test run. Debug: mod_cmd pc_detail [stats | reset].
  * Addresses: SCUS-94187 CAR.EXE; scratchpad.md "Feature 2 research" (local). */
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -279,6 +285,201 @@ static void close_up(struct CPUState* cpu, uint32_t a) {
     s_close++;
 }
 
+/* Steady cars once the race is over. The car's rotation (3x3 s16 at 0x800D9A6C, 0x278 apart) holds its pitch and roll
+ * in whole angle steps (1/4096 turn), and after the finish they flick 1 to 3 steps from frame to frame as the car rolls
+ * on: in the close results orbit the whole car shakes by a screen row. The car draw builds the car's view matrix from it
+ * in 0x8001F8E8 (camera matrix times the car's rotation, 0x80027DBC); for that call only, the rotation is a running mean
+ * of the game's (a quarter of each new frame), and the game's own words go back when the call returns (0x80027DC4).
+ * Game state is not changed. A jump of more than 1/16 (a new race, a turn) takes the game's matrix at once. */
+#define PC_CAR_ROT   0x800D9A6Cu
+#define PC_CAR_ROT_N 0x278u
+#define PC_RACE_TICK 0x8009BABCu
+#define PC_RACE_PHASE 0x800CC2E8u
+#define PC_OVERLAY   0x8005E988u
+static int s_steady = 1; /* PC_CAR_STEADY=0 */
+typedef struct { uint32_t tick, ttick; int live, tlive; double r[9], t[3]; int32_t held[3]; } Steady;
+static Steady s_st[8];
+static uint32_t s_st_at, s_st_raw[5];
+static uint32_t s_st_cur = 8u; /* the car being drawn, from 0x80027DBC to 0x8002827C */
+static int s_st_body;          /* its body has not been projected yet */
+static uint64_t s_steadied;
+static int race_over(Steady* st) {
+    if (rd32(PC_OVERLAY) == 2u && (int8_t)rd8(PC_RACE_PHASE) == -1) return 1;
+    st->live = st->tlive = 0;
+    return 0;
+}
+/* Put the running mean in place of the car's rotation for one call (s_st_at, s_st_raw: the game's own words). */
+static void steady_swap(uint32_t car) {
+    Steady* st = &s_st[car];
+    const uint32_t at = PC_CAR_ROT + car * PC_CAR_ROT_N, tick = rd32(PC_RACE_TICK);
+    uint32_t raw[5];
+    double m[9];
+    for (int i = 0; i < 5; i++) raw[i] = rd32(at + 4u * (uint32_t)i);
+    for (int k = 0; k < 9; k++) m[k] = (int16_t)(raw[k >> 1] >> ((k & 1) * 16));
+    double far = 0;
+    for (int k = 0; k < 9; k++) far = fmax(far, fabs(m[k] - st->r[k]));
+    if (!st->live || tick - st->tick > 2u || far > 256.0) {
+        memcpy(st->r, m, sizeof m);
+        st->live = 1;
+        st->tick = tick;
+        return; /* the game's own matrix */
+    }
+    if (tick != st->tick) { /* once per game frame, however often the car is drawn */
+        for (int k = 0; k < 9; k++) st->r[k] += 0.25 * (m[k] - st->r[k]);
+        st->tick = tick;
+    }
+    double o[9]; /* rows made orthonormal again, scaled to 4096 */
+    memcpy(o, st->r, sizeof o);
+    for (int r = 0; r < 3; r++) {
+        double* v = o + r * 3;
+        for (int q = 0; q < r; q++) {
+            const double* u = o + q * 3;
+            const double d = v[0] * u[0] + v[1] * u[1] + v[2] * u[2];
+            for (int k = 0; k < 3; k++) v[k] -= d * u[k];
+        }
+        const double n = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (n < 1.0) return;
+        for (int k = 0; k < 3; k++) v[k] /= n;
+    }
+    uint32_t w[5];
+    memcpy(w, raw, sizeof w);
+    for (int k = 0; k < 9; k++) {
+        const uint32_t h = (uint16_t)(int16_t)lrint(o[k] * 4096.0), sh = (uint32_t)(k & 1) * 16u;
+        w[k >> 1] = (w[k >> 1] & ~(0xFFFFu << sh)) | (h << sh);
+    }
+    for (int i = 0; i < 5; i++) wr32(at + 4u * (uint32_t)i, w[i]);
+    memcpy(s_st_raw, raw, sizeof raw);
+    s_st_at = at;
+    s_steadied++;
+}
+static void steady_in(struct CPUState* cpu, uint32_t a) { /* 0x80027DBC jal 0x8001F8E8: $s0 = car * 0x278 */
+    (void)a;
+    s_st_at = 0;
+    s_st_cur = 8u;
+    const uint32_t car = cpu->gpr[REG_S5];
+    if (!s_steady || car >= 8u || cpu->gpr[REG_S0] != car * PC_CAR_ROT_N || !race_over(&s_st[car])) return;
+    s_st_cur = car;
+    s_st_body = 1;
+    steady_swap(car);
+}
+static void steady_out(struct CPUState* cpu, uint32_t a) { /* 0x80027DC4, where 0x8001F8E8 returns */
+    (void)cpu;
+    (void)a;
+    if (!s_st_at) return;
+    for (int i = 0; i < 5; i++) wr32(s_st_at + 4u * (uint32_t)i, s_st_raw[i]);
+    s_st_at = 0;
+}
+
+/* The car's translation in camera space (whole units: about a screen row each in the close views) rounds either way
+ * from frame to frame as well, through the chain of matrices the draw builds. Where the body's first triangle is
+ * projected (RTPT 0x80028378, the first one after 0x80027DBC) the translation moves only when its running mean is 3/4
+ * of a unit away; the same small offset goes on every matrix the car's draw loads until it ends (0x8002827C), so the
+ * wheels, the lights and the driver stay on the body. More than 4 units of change is real motion and is taken at once. */
+static int32_t s_st_delta[3], s_st_last[3];
+static uint64_t s_st_shifted;
+static void steady_end(struct CPUState* cpu, uint32_t a) { /* 0x8002827C lw ra,0xA4(sp): the car draw returns */
+    (void)cpu;
+    (void)a;
+    s_st_cur = 8u;
+}
+static void steady_shift(struct CPUState* cpu, uint32_t a) { /* before each RTPT / RTPS of the car draw */
+    if (s_st_cur >= 8u) return;
+    uint32_t* tr = cpu->gte_ctrl + 5;
+    if (s_st_body) {
+        if (a != 0x80028378u) return;
+        s_st_body = 0;
+        Steady* st = &s_st[s_st_cur];
+        const uint32_t tick = rd32(PC_RACE_TICK);
+        double far = 0;
+        for (int i = 0; i < 3; i++) far = fmax(far, fabs((int32_t)tr[i] - st->t[i]));
+        if (!st->tlive || tick - st->ttick > 2u || far > 4.0) {
+            for (int i = 0; i < 3; i++) st->t[i] = st->held[i] = (int32_t)tr[i];
+            st->tlive = 1;
+        } else if (tick != st->ttick) {
+            for (int i = 0; i < 3; i++) {
+                st->t[i] += 0.25 * ((int32_t)tr[i] - st->t[i]);
+                if (fabs(st->t[i] - st->held[i]) >= 0.75) st->held[i] = (int32_t)lrint(st->t[i]);
+            }
+        }
+        st->ttick = tick;
+        for (int i = 0; i < 3; i++) {
+            s_st_delta[i] = st->held[i] - (int32_t)tr[i];
+            s_st_last[i] = (int32_t)tr[i] + 1; /* differs: shift this matrix */
+        }
+    }
+    if ((int32_t)tr[0] == s_st_last[0] && (int32_t)tr[1] == s_st_last[1] && (int32_t)tr[2] == s_st_last[2]) return;
+    for (int i = 0; i < 3; i++) {
+        s_st_last[i] = (int32_t)tr[i] + s_st_delta[i];
+        tr[i] = (uint32_t)s_st_last[i];
+    }
+    s_st_shifted++;
+}
+
+/* The car's shadow (0x800295B0) is a quad whose corners (x, y, z s16 at car + 0x114 + 8 * corner, a quarter of the
+ * world unit: the car's position at car + 0xAC divided by 4) are worked out each frame from the light and rounded
+ * one by one. After the finish a corner flicks a unit or two against the car, and the shadow's edge beside the front
+ * wheel jumped by several screen rows (the dark wedge). For the projection (0x80029BD8 to the function's end,
+ * 0x80029D68) each corner sits at the car's position plus a held running mean of its offset from it, the same hold
+ * as the car's own; the game's words go back afterwards. */
+#define PC_CAR_BASE 0x800CB088u
+#define PC_CAR_SIZE 0x138u
+typedef struct { uint32_t tick; int live; double d[12]; double held[12]; } ShadowSt;
+static ShadowSt s_sh[8];
+static uint32_t s_sh_at, s_sh_raw[8];
+static uint64_t s_sh_held;
+static void shadow_in(struct CPUState* cpu, uint32_t a) { /* 0x80029BD8 jal 0x8001F3D0: $s3 = the car, $s5 = its number */
+    (void)a;
+    s_sh_at = 0;
+    const uint32_t car = cpu->gpr[REG_S5], base = cpu->gpr[REG_S3];
+    if (!s_steady || car >= 8u || base != PC_CAR_BASE + car * PC_CAR_SIZE) return;
+    ShadowSt* st = &s_sh[car];
+    if (rd32(PC_OVERLAY) != 2u || (int8_t)rd8(PC_RACE_PHASE) != -1) { st->live = 0; return; }
+    const uint32_t at = base + 0x114u, tick = rd32(PC_RACE_TICK);
+    uint32_t raw[8];
+    for (int i = 0; i < 8; i++) raw[i] = rd32(at + 4u * (uint32_t)i);
+    double p[3], rel[12], far = 0;
+    for (int i = 0; i < 3; i++) p[i] = (int32_t)rd32(base + 0xACu + 4u * (uint32_t)i) / 4.0;
+    for (int k = 0; k < 4; k++) {
+        rel[k * 3 + 0] = (int16_t)raw[k * 2] - p[0];
+        rel[k * 3 + 1] = (int16_t)(raw[k * 2] >> 16) - p[1];
+        rel[k * 3 + 2] = (int16_t)raw[k * 2 + 1] - p[2];
+    }
+    for (int i = 0; i < 12; i++) far = fmax(far, fabs(rel[i] - st->d[i]));
+    if (!st->live || tick - st->tick > 2u || far > 4.0) {
+        memcpy(st->d, rel, sizeof rel);
+        memcpy(st->held, rel, sizeof rel);
+        st->live = 1;
+        st->tick = tick;
+        return;
+    }
+    if (tick != st->tick) {
+        for (int i = 0; i < 12; i++) {
+            st->d[i] += 0.25 * (rel[i] - st->d[i]);
+            if (fabs(st->d[i] - st->held[i]) >= 0.75) st->held[i] = st->d[i];
+        }
+        st->tick = tick;
+    }
+    uint32_t w[8];
+    for (int k = 0; k < 4; k++) {
+        const uint32_t x = (uint16_t)(int16_t)lrint(p[0] + st->held[k * 3 + 0]);
+        const uint32_t y = (uint16_t)(int16_t)lrint(p[1] + st->held[k * 3 + 1]);
+        const uint32_t z = (uint16_t)(int16_t)lrint(p[2] + st->held[k * 3 + 2]);
+        w[k * 2] = x | y << 16;
+        w[k * 2 + 1] = (raw[k * 2 + 1] & 0xFFFF0000u) | z;
+    }
+    for (int i = 0; i < 8; i++) wr32(at + 4u * (uint32_t)i, w[i]);
+    memcpy(s_sh_raw, raw, sizeof raw);
+    s_sh_at = at;
+    s_sh_held++;
+}
+static void shadow_out(struct CPUState* cpu, uint32_t a) { /* 0x80029D68 lw ra,0xC4(sp): the shadow is drawn */
+    (void)cpu;
+    (void)a;
+    if (!s_sh_at) return;
+    for (int i = 0; i < 8; i++) wr32(s_sh_at + 4u * (uint32_t)i, s_sh_raw[i]);
+    s_sh_at = 0;
+}
+
 /* Closed bodies (above): RTPT with the corners in V0..V2, RTPS with a quad's fourth in V0. The depth of a corner is row 3
  * of the rotation times the corner plus TRZ; the GTE flags a depth of H / 2 or less. */
 #define PC_NEAR_REACH 4096 /* no car is longer: past this depth nothing of it is near */
@@ -336,6 +537,7 @@ static void near_inside(const struct CPUState* cpu) {
     s_near_inside = x > -265 - room && x < 277 + room && z > -128 && z < 129;
 }
 static void near_rtpt(struct CPUState* cpu, uint32_t a) {
+    steady_shift(cpu, a);
     s_near_face = 0;
     if (a == 0x80028378u) near_inside(cpu);
     if (!s_near || s_near_inside || !s_car_full || (int32_t)cpu->gte_ctrl[7] > PC_NEAR_REACH) return;
@@ -356,7 +558,7 @@ static void near_rtpt(struct CPUState* cpu, uint32_t a) {
     for (int i = 0; i < 3; i++) if (near & 1 << i) near_move(cpu, i, z[i]);
 }
 static void near_rtps(struct CPUState* cpu, uint32_t a) {
-    (void)a;
+    steady_shift(cpu, a);
     if (!s_near_face) return;
     const double z = near_vertex(cpu, 0);
     if (z < near_limit(cpu)) near_move(cpu, 0, z);
@@ -379,6 +581,8 @@ static void read_options(void) {
     if (e && *e) s_car_full = *e == '1';
     e = getenv("PC_CAR_NEAR");
     s_near = !(e && *e == '0');
+    e = getenv("PC_CAR_STEADY");
+    s_steady = !(e && *e == '0');
     e = getenv("PC_CAR_DEPTH");
     s_car_depth = !(e && *e == '0');
     psx_mod_set_selective_depth(s_car_full && s_car_depth ? 2 : 0);
@@ -410,17 +614,20 @@ static int command(const char* args, char* reply, int cap) {
     if (args && !strcmp(args, "reset")) {
         s_walks = s_raised = s_stopped = s_car_lifts = s_list_max = s_demo_walks = 0;
         s_copies = s_forced = s_extra = s_close = 0;
+        s_steadied = s_st_shifted = s_sh_held = 0;
         return snprintf(reply, (size_t)cap, "{\"reset\":1}");
     }
     return snprintf(reply, (size_t)cap,
                     "{\"view\":%d,\"car_full\":%d,\"walks\":%llu,\"raised\":%llu,\"stopped\":%llu,\"list_max\":%llu,"
                     "\"car_lifts\":%llu,\"ram8\":%d,\"models\":%d,\"copies\":%llu,\"ext_used\":%u,\"forced\":%llu,"
-                    "\"extra\":%llu,\"demo_walks\":%llu,\"close_up\":%llu,\"near_moved\":%llu}",
+                    "\"extra\":%llu,\"demo_walks\":%llu,\"close_up\":%llu,\"near_moved\":%llu,\"steady\":%d,\"steadied\":%llu,"
+                    "\"steady_shifted\":%llu,\"shadow_held\":%llu}",
                     s_view, s_car_full, (unsigned long long)s_walks, (unsigned long long)s_raised,
                     (unsigned long long)s_stopped, (unsigned long long)s_list_max, (unsigned long long)s_car_lifts, psx_ram_8mb_active(), models_on(),
                     (unsigned long long)s_copies, (unsigned)(s_ext - PC_EXT_BASE), (unsigned long long)s_forced,
                     (unsigned long long)s_extra, (unsigned long long)s_demo_walks, (unsigned long long)s_close,
-                    (unsigned long long)s_near_moved);
+                    (unsigned long long)s_near_moved, s_steady, (unsigned long long)s_steadied,
+                    (unsigned long long)s_st_shifted, (unsigned long long)s_sh_held);
 }
 
 PSX_MOD_CONSTRUCTOR(pc_register_detail) {
@@ -442,6 +649,11 @@ PSX_MOD_CONSTRUCTOR(pc_register_detail) {
     (void)psx_mod_register_instruction_plugin(ID, 0x80027A60u, 0x1520000Eu, draw_level);  /* bne t1,zr */
     (void)psx_mod_register_instruction_plugin(ID, 0x80027A8Cu, 0x0062182Au, draw_cap);    /* slt v1,v1,v0 */
     (void)psx_mod_register_instruction_plugin(ID, 0x80027B90u, 0x8FAA0068u, close_up);    /* lw t2,0x68(sp) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80027DBCu, 0x0C007E3Au, steady_in);   /* jal 0x8001F8E8 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80027DC4u, 0x3C01800Eu, steady_out);  /* lui at,0x800E */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8002827Cu, 0x8FBF00A4u, steady_end);  /* lw ra,0xA4(sp) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80029BD8u, 0x0C007CF4u, shadow_in);    /* jal 0x8001F3D0 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80029D68u, 0x8FBF00C4u, shadow_out);   /* lw ra,0xC4(sp) */
     static const uint32_t rtpt[] = {0x80028378u, 0x80028594u, 0x8002882Cu, 0x80028A78u, 0x80028D6Cu, 0x800290A8u,
                                     0x8002938Cu, 0x8003CC80u, 0x8003CE7Cu, 0x8003D0B8u, 0x8003D2D8u};
     static const uint32_t rtps[] = {0x80028654u, 0x80028B38u, 0x80028E58u, 0x80029474u, 0x8003CF48u, 0x8003D3A4u};

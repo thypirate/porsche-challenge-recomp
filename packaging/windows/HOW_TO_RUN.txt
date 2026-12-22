@@ -53,6 +53,10 @@ Settings (in the launcher)
                                   distance. Original uses the PS1's simpler
                                   distant cars. Save states made with one
                                   do not load with the other.
+    Road Fixes                    On (default): fixes of the original
+                                  game, road beside the car in the bumper
+                                  camera and steady tyre marks. Off is the
+                                  PS1's drawing.
     Analog Controls > Controls    Modern (default) or Original (the digital
                                   PlayStation pad).
 

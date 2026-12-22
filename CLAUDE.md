@@ -76,7 +76,7 @@ code in `src/` that registers hooks at game addresses.
 | --- | --- | --- |
 | `src/pc_scene.c` | `pc.enhancement.smooth-motion` (`pc.scene`) | 60 fps in-betweens, one and two players |
 | `src/pc_detail.c` | `pc.enhancement.detail` (`pc.detail`) | Far view, full car models, whole cars close to the camera, attract demo view |
-| `src/pc_road.c` | `pc.enhancement.detail` (`pc.detail`) | road gaps and ground next to the car, ground out of view |
+| `src/pc_road.c` | `pc.fix.road` (`pc.road`) | road gaps and ground next to the car, tyre marks, ground out of view; its own package so the fixes stay on with Detail off |
 | `src/pc_widescreen.c` | `pc.enhancement.widescreen` (`pc.widescreen`) | 16:9 to 21:9, sky, split line, margins while a race loads |
 | `src/pc_controls.c` | `pc.enhancement.controls` (`pc.controls`) | triggers, stick, R3 camera |
 

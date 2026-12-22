@@ -90,17 +90,40 @@ static int two_players(void) {
  * It is shown 4:3 like the menus, and the margins are cleared meanwhile, since the last loading picture stays on
  * screen for a few frames after the race has gone wide. */
 /* From the menus only: "restart race" has the same words for 2 s, but keeps GAME.BIN and holds the race's last picture,
- * which stays wide. Asked at every present (native_scene), so the menu file is always seen first. */
+ * which stays wide. Asked at every present (native_scene), so the menu file is always seen first.
+ * The phase is not always 0 while the next track loads: after a finished championship race it stays -1 (race over)
+ * from that race through the results (MENU.BIN) and the next track's loading screen, until the countdown sets 1. The
+ * load counted as a race then: wide, both margins kept the last race's two pictures, swapping every frame (playtest
+ * recording 2026-12-22, "usa : race 2 / 12"). So the load ends at the countdown (phase 1) or the first race tick.
+ * That load draws no list through DrawOTag, so split_line never cleared the margins during it, and the loading
+ * picture stayed on screen for 4 frames after the countdown began, wide, with the old race in the margins. The view
+ * now stays 4:3 until the race draws its first frame (its sky, sky_quad / sky_quad_2p: race_drawn), which clears both
+ * buffers' margins first. Fallback: the race tick reaching PC_LOAD_END_TICK ends it anyway. */
+#define PC_LOAD_END_TICK 30u
+static int s_load_end; /* the load is over, the race has not drawn yet */
+static uint64_t s_load_clears;
 static int loading(void) {
     static int from_menu;
     if (psx_mod_read_word(PC_OVERLAY) != 2u) {
         from_menu = 1;
+        s_load_end = 0;
         return 0;
     }
-    if ((psx_mod_read_word(PC_PHASE) & 0xFFu) || psx_mod_read_word(PC_TICK)) from_menu = 0;
-    return from_menu;
+    const uint32_t phase = psx_mod_read_word(PC_PHASE) & 0xFFu, tick = psx_mod_read_word(PC_TICK);
+    if (from_menu && ((phase && phase != 0xFFu) || tick)) {
+        from_menu = 0;
+        s_load_end = 1;
+    }
+    if (s_load_end && tick >= PC_LOAD_END_TICK) s_load_end = 0;
+    return from_menu || s_load_end;
 }
-static uint64_t s_load_clears;
+/* The race's first sky after a load (emulation thread, before the frame is drawn). */
+static void race_drawn(void) {
+    if (!s_load_end) return;
+    gr_wide_clear_margins(0, 0, PC_LOAD_ROWS, 0, 3);
+    s_load_clears++;
+    s_load_end = 0;
+}
 
 /* Two-player split line. The two views are a top/bottom split of one ordering table (the race frame end, 0x80025F28
  * on): the bottom view's draw environment sits in entry 2n-1, where DrawOTag starts, and the top view's in entry
@@ -306,6 +329,7 @@ static void widen_sky(uint32_t q) {
 /* 0x80035BBC addu $a0,$s0,$zr (one-player sky): $s6 = view, $s4 = buffer; the quad is queued at 0x80035BE0. */
 static void sky_quad(struct CPUState* cpu, uint32_t a) {
     (void)a;
+    race_drawn();
     if (cpu->gpr[REG_S6] > 1u || cpu->gpr[REG_S4] > 1u) return;
     widen_sky(PC_SKY_PACKETS + cpu->gpr[REG_S6] * 0x24u + cpu->gpr[REG_S4] * 0x48u);
 }
@@ -313,6 +337,7 @@ static void sky_quad(struct CPUState* cpu, uint32_t a) {
  * (0x80035C4C..0x80035C68); one player queues its draw environment here, which widen_sky leaves alone. */
 static void sky_quad_2p(struct CPUState* cpu, uint32_t a) {
     (void)a;
+    race_drawn();
     widen_sky(cpu->gpr[REG_A1]);
 }
 

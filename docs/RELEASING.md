@@ -65,7 +65,7 @@ Progress and errors go to `dist/test-build.log` (the previous run's is `dist/tes
 - Commit everything the release should contain. `scripts/release_zip.sh` refuses uncommitted changes to tracked
   files, and untracked files in `src/`, `mods/`, `packaging/` and `shaders/`.
 - Push the framework fork first if `psxrecomp/` points at a new commit
-  (`git -C psxrecomp push origin feat/input-schedule`), and the launcher fork if `recomp-ui/` moved; then push
+  (`git -C psxrecomp push origin main`), and the launcher fork if `recomp-ui/` moved; then push
   `main`. The kits are made from what is on GitHub.
 - Check the version: `scripts/version.sh` (see "Versions"). Nothing to bump by hand.
 - In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` with that version. Its text becomes the

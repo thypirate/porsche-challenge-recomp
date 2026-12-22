@@ -8,7 +8,7 @@ current task come before both.
 
 A static-recompilation port of **Porsche Challenge (USA)** (one disc: SCUS-94187) on
 [PSXRecomp](https://github.com/mstan/psxrecomp) (PolyForm Noncommercial 1.0.0). The framework is the `psxrecomp/`
-submodule on the owner's fork `thypirate/psxrecomp`, branch `feat/input-schedule`. The Syphon Filter ports
+submodule on the owner's fork `thypirate/psxrecomp`, branch `main`. The Syphon Filter ports
 (`thypirate/syphon-filter-1-recomp`, `-2-recomp`, `-3-recomp`) are the reference for framework, feature and
 packaging work, but they use another engine: none of their addresses or byte patterns apply here.
 
@@ -25,7 +25,7 @@ not apply here. The engineering rules in `psxrecomp/CLAUDE.md` do apply.
   dumps, `generated/`, `evidence/`, `analysis/`, build trees, zips. Never commit `scratchpad.md`, `plan.md`,
   `why.md` or `SKILL-FEEDBACK.md`. All are gitignored; keep it that way.
 - Never hand-edit `generated/`. Fix the recompiler or the config instead.
-- Framework fixes go only to the fork `thypirate/psxrecomp` (`feat/input-schedule`), never upstream.
+- Framework fixes go only to the fork `thypirate/psxrecomp` (`main`), never upstream.
 - One new branch per task, from `main`. Commit only after the owner has tested and OK'd the change. Push only when
   the owner asks. Subjects `feat: …`, `fix: …`, `chore: …`.
 - Don't post issues or PRs anywhere without explicit approval.

@@ -18,7 +18,7 @@ This is the first port on a different engine from the Syphon Filter ports (`thyp
 `-2-recomp`, `-3-recomp`). Their framework work, build recipe, launcher and release process carry over; their
 engine sites, byte patterns and addresses do not. The project layout is PSXRecomp's New Project Layout
 (scaffolded 2026-12-15): game code and config at the root, `psxrecomp/` as a root-level submodule on the user's
-fork `thypirate/psxrecomp`, branch `feat/input-schedule`, and `recomp-ui/` (the launcher) on the fork
+fork `thypirate/psxrecomp`, branch `main`, and `recomp-ui/` (the launcher) on the fork
 `thypirate/recomp-ui`, branch `feat/smaa`.
 
 Status (2026-12-19): first release 0.1.0. The whole game runs natively and every planned
@@ -188,7 +188,7 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
 - **Framework rules apply** (`psxrecomp/CLAUDE.md`): faithful core over per-game hacks, no printf debugging or log
   files (use the debug server), unknown is acceptable, guessing is not. `psxrecomp/AGENTS.md` (Beads, `F:/` paths)
   is the upstream author's machine setup and does not apply here. Framework fixes go only to the fork
-  `thypirate/psxrecomp` (branch `feat/input-schedule`), never upstream, never as patch files here.
+  `thypirate/psxrecomp` (branch `main`), never upstream, never as patch files here.
 - **Evidence over inference.** A finding cites an address plus a debug-server observation or a disassembly
   reference; mark each line O (observed) or I (inferred). Anything else is an open question.
 - **Same feel.** Features clean up or smooth what the game already shows (60 fps, widescreen, resolution, filters,

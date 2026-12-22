@@ -29,6 +29,11 @@ launcher.
   forth. The port now draws the car and its shadow from a smoothed copy of those values; the race itself, the
   physics and the results are unchanged. `PC_CAR_STEADY=0` turns it off for a test run.
 
+- **The road fixes stay on with View Distance and Car Detail off.** They were part of that feature, so switching it
+  off in the launcher also brought back the original game's road gaps beside the car and blinking tyre marks. They
+  are now their own feature, "Road Fixes" (Video group, on by default). The two-player ground fix still needs the
+  8 MB RAM mode, which Full car detail turns on.
+
 ## [0.1.0] - 2026-12-19
 
 The first release.

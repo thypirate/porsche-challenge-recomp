@@ -1,4 +1,4 @@
-/* Porsche Challenge: no gaps in the road next to the car.
+/* Porsche Challenge: no gaps in the road next to the car (pc.fix.road).
  *
  * The near track renderers (0x800235B4 and 0x800242E4, for the segments at the camera) hand a textured quad with a
  * corner off screen or behind the camera to the splitter 0x800226B8. When none of its corners is on screen they first
@@ -34,7 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ID "pc.detail"
+#define ID "pc.road"
 #define REG_V0 2
 #define REG_A0 4
 #define REG_A1 5

@@ -1,0 +1,23 @@
+format_version = 7
+id = "pc.fix.road"
+version = "1.0.0"
+name = "Road Fixes"
+author = "porsche-challenge-recomp"
+description = "Fixes faults of the original game in the ground near the camera: road left out next to the car (white lines or frozen streaks in the bumper camera), tyre marks that blink behind a fast car, and pieces of ground built and drawn out of view. With the 8 MB RAM mode (on with Full car detail) it also gives the ground more room in two-player races, so player 2 does not see sky around the car. On by default; off restores the original drawing. It does not depend on View Distance and Car Detail. PC_ROAD_KEEP=0, PC_MARKS=0, PC_POOL=0 and PC_ROAD_CULL=0 switch single parts off for a test run."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94187"
+
+# Fixes of the original game, not an enhancement: on by default and shown in the launcher, so a player can compare.
+[[feature]]
+id = "road"
+name = "Road Fixes"
+description = "Draw the road beside the car and steady tyre marks (faults of the original game)."
+group = "Video"
+default_enabled = true
+
+[[plugin]]
+feature = "road"
+id = "pc.road"

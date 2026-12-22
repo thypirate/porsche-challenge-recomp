@@ -17,6 +17,12 @@ launcher.
   PolyForm Noncommercial License 1.0.0 (listed in `LICENSE-PolyForm.md`), and so does PSXRecomp. The build kits and
   the game they build include PSXRecomp, so they are still for noncommercial use only.
 
+### Fixed
+
+- **The side bars no longer flicker while the next championship race loads.** After a finished race, the loading
+  screen for the next track was shown wide, and both side bars swapped between the last race's two pictures every
+  frame. The loading screen now stays 4:3 with black side bars until the new race draws its first frame.
+
 ## [0.1.0] - 2026-12-19
 
 The first release.

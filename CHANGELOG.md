@@ -9,7 +9,14 @@ the newest release tag; see `docs/RELEASING.md`). Releases are build kits on the
 Settings written as `PC_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- **RecompLauncher support.** Every kit now has a `recomplauncher.json` at the top, so
+  [RecompLauncher](https://recomplauncher.com) can set the game up from your disc and start it. On Windows it starts
+  `PorscheChallenge.exe`. The Linux and macOS kits have a new `play.sh` at the top: it builds the game from your disc
+  on its first start (10 to 30 minutes), then plays; later starts play at once.
 
 ### Changed
 

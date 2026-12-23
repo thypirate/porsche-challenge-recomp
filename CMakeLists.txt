@@ -113,16 +113,13 @@ psxrecomp_add_game_runtime(psx-runtime
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_scene.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_detail.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_road.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_widescreen.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_controls.c"
 )
 
-# Stage the look presets (shaders/*.pfx, *.glsl) next to the exe: game.toml's [video] post_shader names
-# shaders/polish.pfx relative to the game root, and the launcher lists every shaders/*.pfx.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
-    add_custom_command(TARGET psx-runtime POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
-            "$<TARGET_FILE_DIR:psx-runtime>/shaders"
-        COMMENT "Staging shaders/"
-        VERBATIM)
-endif()
+# Stage the post-effect presets: game.toml's [video] post_shader names shaders/polish.pfx and the launcher's Display >
+# Post-effect preset list is every shaders/*.pfx, both under the game root (this folder in a checkout or a kit, as the
+# runtime walks up from build-*/ to the first folder with CMakeLists.txt). The presets are shared with the other
+# ports (port-common/shaders, submodule thypirate/psx-port-common): the step copies them into shaders/ here (untracked,
+# .gitignore) and next to the exe; a file of the same name committed in shaders/ (none today) is this game's own.
+include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/stage_shaders.cmake")
+psx_port_stage_shaders(psx-runtime)
 
 # Stage runtime configs next to the exe for direct build/ launches. Only copy
 # files that exist — never fail POST_BUILD when game_options.toml is absent.

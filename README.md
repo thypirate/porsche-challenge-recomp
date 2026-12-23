@@ -29,14 +29,17 @@ they were.
 
 - **60 fps Smooth Motion**: races run at 60 fps instead of 30, built from the game's own geometry. The
   game itself still runs at its original speed. Two-player split screen included.
-- **Widescreen**: 16:9 or 21:9 in races, with the sky, scenery and track filling the extra width. Two-player
-  split screen goes wide too, with the line between the two views running the full width.
-- **Far view**: the track and scenery are drawn about twice as far ahead, in the attract demo too.
+- **High resolution**: the game can be drawn at up to 4K and beyond, and keeps 60 fps at 4K.
+- **Widescreen**: 16:9 in races, or fit the window up to 21:9 on ultrawide screens, with the sky, scenery and track
+  filling the extra width. Menus, loading screens and movies stay 4:3. Two-player split screen goes wide too, with
+  the line between the two views running the full width.
+- **Far view**: in one-player races the track and scenery are drawn about twice as far ahead, in the attract demo
+  too.
 - **No road gaps**: the original sometimes left out a piece of road next to the car, which showed as white lines or
   frozen streaks in the bumper camera. It is now drawn. A rare gap can remain when the car is sideways or goes the
   wrong way.
-- **Full car detail**: every car is drawn with its full model, with wheels and lights at any distance, and no car
-  disappears when many are on screen.
+- **Full car detail**: in one-player races every car is drawn with its full model, with wheels and lights at any
+  distance, and no car disappears when many are on screen.
 - **Steady geometry (PGXP)**: roads, walls and scenery no longer wobble or show cracks between polygons, and
   textures no longer warp. Close-up cars and drivers are drawn in their true front-to-back order.
 - **Look settings**: steadier 3D textures with less shimmer in the distance, fine dithering instead of the PS1's

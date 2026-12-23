@@ -164,8 +164,8 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   `codegen_setup.*`, `CMakeLists.txt`: title config, scaffold-generated; edit by hand as evidence comes in.
 - `generated/` (gitignored): recompiled game C, produced locally from the player's own disc. Never committed,
   never hand-edited.
-- `src/`, `mods/preloaded/packages/`, `shaders/`: the features, their option packages and the look presets (see "Feature
-  code and hooks"). `aot/`: the recipe for the packed game code.
+- `src/`, `mods/preloaded/packages/`: the features and their option packages (see "Feature code and hooks").
+  `port-common/shaders/`: the look presets (shared submodule). `aot/`: the recipe for the packed game code.
 - `packaging/`: the build kit's player scripts and texts (`kit/`, `windows/HOW_TO_RUN.txt`); `release.toml`, `release/`
   and `linux/` are the framework's compiled-release recipe, which this project does not publish with.
 - The kit's build flavor (the cmake options of every player build) is in one file, `packaging/kit/cmake_options.txt`.
@@ -222,4 +222,11 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   the approach, then find every hook site in this game from its own code.
 - Bump the `psxrecomp` submodule deliberately and record why in `scratchpad.md`. The submodule pointers are the only
   record of the framework commits; `scripts/package_source_kit.sh` refuses a submodule checked out elsewhere.
+- `port-common/` is a submodule on `thypirate/psx-port-common` (MIT, branch `main`): the post-effect presets
+  (`shaders/*.pfx`, `*.glsl`) shared by the SF1-3 and Porsche ports. The game reads `shaders/` in its game root (this
+  folder: the runtime walks up from build-*/ to the first folder with CMakeLists.txt), so every build copies the
+  shared files into `shaders/` here (untracked, in .gitignore) and next to the exe
+  (`port-common/cmake/stage_shaders.cmake`); `scripts/package_source_kit.sh` puts them in the kit's `shaders/`.
+  Change a preset in psx-port-common and bump the pointer in every port. A file of the same name committed in
+  `shaders/` (`git add -f`; none today) overrides the shared one for this game only.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.

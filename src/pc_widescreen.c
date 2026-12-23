@@ -46,23 +46,6 @@
 
 #define ID "pc.widescreen"
 
-/* The bars beside 4:3 screens (movies, menus) in the wide view: black as on the PS1, or a dimmed mirror / edge
- * stretch / repeat of the picture. PC_SIDE_FILL ("black", "mirror", "stretch", "repeat") overrides the option. */
-static void side_fill_activate(void) {
-    static const struct { const char* name; int mode; } modes[] = {
-        { "black", PSX_MOD_SIDE_FILL_BLACK }, { "mirror", PSX_MOD_SIDE_FILL_MIRROR },
-        { "stretch", PSX_MOD_SIDE_FILL_STRETCH }, { "repeat", PSX_MOD_SIDE_FILL_REPEAT },
-    };
-    char choice[16];
-    const char* fill = getenv("PC_SIDE_FILL");
-    if (!fill || !*fill) {
-        if (!psx_mod_current_option_value("side_fill", choice, sizeof choice)) return;
-        fill = choice;
-    }
-    for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++)
-        if (strcmp(fill, modes[i].name) == 0) { (void)psx_mod_set_side_fill(modes[i].mode); return; }
-}
-
 #define PC_SKY_PACKETS 0x800B277Cu
 #define PC_MIRROR 0x8005D2C0u /* nonzero: mirror mode, screen x flipped as 0x1FF - x after projection */
 #define REG_A0 4
@@ -408,32 +391,13 @@ static int command(const char* args, char* reply, int cap) {
                     (unsigned long long)s_hill_missed[0], (unsigned long long)s_hill_missed[1]);
 }
 
+/* The framework reads the aspect (PC_WIDESCREEN overrides it; 4:3 is the original view) and the bars beside 4:3
+ * screens (movies, menus) in the wide view: black as on the PS1, or a dimmed mirror / edge stretch / repeat of the
+ * picture. PC_SIDE_FILL ("black", "mirror", "stretch", "repeat") overrides the option. */
 static void widescreen_activate(void) {
     s_wide_2p = 0;
-    const char* aspect = getenv("PC_WIDESCREEN");
-    unsigned num = 0, den = 0;
-    int adaptive = 0;
-    if (aspect && strcmp(aspect, "fit") == 0) {
-        adaptive = 1;
-        num = 16u;
-        den = 9u;
-    } else if (aspect && *aspect) {
-        if (sscanf(aspect, "%u:%u", &num, &den) != 2) return;
-    } else {
-        char choice[16];
-        if (!psx_mod_current_option_value("aspect", choice, sizeof choice)) return;
-        adaptive = strcmp(choice, "fit") == 0;
-        if (adaptive) {
-            num = 16u;
-            den = 9u;
-        } else if (sscanf(choice, "%u_%u", &num, &den) != 2) {
-            return;
-        }
-    }
-    if (!num || !den) return;
-    if ((uint64_t)num * 3u == (uint64_t)den * 4u) return; /* 4:3 is the original view */
-    if ((uint64_t)num * 9u > (uint64_t)den * 21u) { num = 21u; den = 9u; }
-    if (!psx_mod_set_fixed_display_aspect(num, den)) return;
+    PSXModWidescreenChoice ws;
+    if (!psx_mod_apply_widescreen_options("PC_WIDESCREEN", "PC_SIDE_FILL", NULL, &ws)) return;
     {
         /* Two-player races go wide too when the split line can be drawn (8 MB RAM mode); PC_WS_2P=0 keeps them 4:3. */
         const char* w2 = getenv("PC_WS_2P");
@@ -446,9 +410,8 @@ static void widescreen_activate(void) {
         const char* proj = getenv("PC_WS_PROJ");
         (void)psx_mod_set_native_wide_projection_correction(!(proj && strcmp(proj, "0") == 0));
     }
-    if (adaptive) (void)psx_mod_set_adaptive_display_aspect(21u, 9u);
-    side_fill_activate();
-    fprintf(stdout, "pc: widescreen %u:%u%s\n", num, den, adaptive ? " (fit to window, up to 21:9)" : "");
+    fprintf(stdout, "pc: widescreen %u:%u%s\n", (unsigned)ws.num, (unsigned)ws.den,
+            ws.fit ? " (fit to window, up to 21:9)" : "");
     fflush(stdout);
 }
 

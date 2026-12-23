@@ -112,10 +112,7 @@ static const PSXModPadTransform k_transform = {
 };
 
 static void apply(void) {
-    char v[32];
-    s_modern = !(psx_mod_current_option_value("controls", v, sizeof v) && !strcmp(v, "original"));
-    const char* e = getenv("PC_CONTROLS");
-    if (e && *e) s_modern = *e != '0';
+    s_modern = psx_mod_option_bool(!psx_mod_option_is("controls", "original"), "PC_CONTROLS");
     for (uint32_t p = 0; p < 2; p++) (void)psx_mod_set_pad_transform(p, s_modern ? &k_transform : NULL);
 }
 static void activate(void) {

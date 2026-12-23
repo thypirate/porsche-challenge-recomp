@@ -124,6 +124,9 @@ elif ! git diff --quiet HEAD -- 2>/dev/null; then
 fi
 
 # --- Submodules: archive each at the commit the parent pins, never a moved checkout. ---
+# A top-level submodule's pin comes from REV (with --allow-dirty, the working copy's tree, so a submodule added or moved
+# but not yet committed is archived at its new pin); a nested one's from its parent submodule's HEAD.
+pin_rev() { if [[ -z "$1" ]]; then echo "${REV}"; else echo HEAD; fi; }
 SUBMODULES=()
 while IFS= read -r sm; do
   [[ -n "${sm}" ]] && SUBMODULES+=("${sm}")
@@ -133,7 +136,7 @@ for sm in "${SUBMODULES[@]}"; do
   parent="$(dirname "${sm}")"
   base="$(basename "${sm}")"
   [[ "${parent}" == "." ]] && parent=""
-  pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "${base}" | awk '{print $3}')"
+  pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree "$(pin_rev "${parent}")" "${base}" | awk '{print $3}')"
   actual="$(git -C "${ROOT}/${sm}" rev-parse HEAD)"
   if [[ "${pinned}" != "${actual}" ]]; then
     if [[ "${ALLOW_MOVED}" == 1 ]]; then
@@ -167,9 +170,16 @@ git -c core.autocrlf=false archive --format=tar "${REV}" | tar -xf - -C "${STAGE
 for sm in "${SUBMODULES[@]}"; do
   parent="$(dirname "${sm}")"
   [[ "${parent}" == "." ]] && parent=""
-  pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
+  pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree "$(pin_rev "${parent}")" "$(basename "${sm}")" | awk '{print $3}')"
   mkdir -p "${STAGE}/${sm}"
   git -c core.autocrlf=false -C "${ROOT}/${sm}" archive --format=tar "${pinned}" | tar -xf - -C "${STAGE}/${sm}"
+done
+# The post-effect presets: the game reads shaders/ in its game root, the kit root. The shared set comes from
+# port-common/ (submodule thypirate/psx-port-common); a file of the same name this repo commits in shaders/ is the
+# game's own and stays.
+mkdir -p "${STAGE}/shaders"
+for f in "${STAGE}"/port-common/shaders/*; do
+  [[ -e "${STAGE}/shaders/$(basename "${f}")" ]] || cp "${f}" "${STAGE}/shaders/"
 done
 
 # Not player inputs: this repo's CI, the framework's committed scratch cache, and the framework's synthetic
@@ -281,7 +291,7 @@ printf '%s\n' "${VERSION}" > "${STAGE}/VERSION"
   echo "title ${TITLE_ID}"
   for sm in "${SUBMODULES[@]}"; do
     parent="$(dirname "${sm}")"; [[ "${parent}" == "." ]] && parent=""
-    echo "${sm} $(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
+    echo "${sm} $(git -C "${ROOT}/${parent:-.}" ls-tree "$(pin_rev "${parent}")" "$(basename "${sm}")" | awk '{print $3}')"
   done
   echo "contains: sources committed at the commits above; no game data, no generated game C, no BIOS dump"
   if [[ -n "${KIT_CACHE}" ]]; then
@@ -305,14 +315,15 @@ if [[ -n "${STAGED_BAD}${STAGED_BIN}" ]]; then
 ${STAGED_BAD}
 ${STAGED_BIN}"
 fi
-for f in LICENSE LICENSE-PolyForm.md psxrecomp/LICENSE psxrecomp/PERMISSIONS.md; do
+for f in LICENSE LICENSE-PolyForm.md psxrecomp/LICENSE psxrecomp/PERMISSIONS.md port-common/LICENSE; do
   [[ -f "${STAGE}/${f}" ]] || die "staged kit is incomplete: no ${f}"
 done
 [[ ! -e "${STAGE}/generated" ]] || die "staged kit has a generated/ directory"
 [[ -f "${STAGE}/psxrecomp/psxrecomp_cli.py" && -f "${STAGE}/game.toml" && -f "${STAGE}/CMakeLists.txt" ]] \
   || die "staged kit is incomplete (psxrecomp_cli.py, game.toml or CMakeLists.txt missing)"
-# What the build stages next to the game: the post shaders game.toml names and the mod catalog.
-for f in shaders/polish.pfx mods/preloaded/packages; do
+# What the game reads beside it: the post shaders game.toml names (from port-common/, above), the step that stages
+# them (CMakeLists.txt) and the mod catalog.
+for f in shaders/polish.pfx shaders/vivid.pfx port-common/cmake/stage_shaders.cmake mods/preloaded/packages; do
   [[ -e "${STAGE}/${f}" ]] || die "staged kit is incomplete: no ${f}"
 done
 

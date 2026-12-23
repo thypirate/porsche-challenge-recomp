@@ -5944,10 +5944,9 @@ static int command(const char* args, char* reply, int cap) {
 }
 
 static void read_fades(void) {
-    char v[32];
-    s_fades = FADES_AUTO;
-    if (psx_mod_current_option_value("fades", v, sizeof v))
-        s_fades = !strcmp(v, "smooth") ? FADES_SMOOTH : !strcmp(v, "original") ? FADES_ORIGINAL : FADES_AUTO;
+    s_fades = psx_mod_option_is("fades", "smooth")     ? FADES_SMOOTH
+            : psx_mod_option_is("fades", "original") ? FADES_ORIGINAL
+                                                      : FADES_AUTO;
     const char* e = getenv("PC_SMOOTH_FADES"); /* 1 / 0 overrides the launcher for a test run */
     if (e && *e) s_fades = *e == '0' ? FADES_ORIGINAL : FADES_SMOOTH;
 }
@@ -5959,9 +5958,8 @@ static int option_changed(const char* option_id, const char* value) {
 }
 
 static void activate(void) {
-    char v[32];
     read_fades();
-    s_on = psx_mod_current_option_value("frame_rate", v, sizeof v) && !strcmp(v, "smooth");
+    s_on = psx_mod_option_is("frame_rate", "smooth");
     const char* e = getenv("PC_60FPS");
     if (e && *e) s_on = *e == '1';
     const char* cb = getenv("PC_CLIP_BOX");

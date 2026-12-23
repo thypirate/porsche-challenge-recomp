@@ -17,6 +17,22 @@ launcher.
   `build-release/`. Memory cards and save states are in `saves/` at the top of the kit; `build-release/` holds the
   settings.
 
+### Changed
+
+- **Framework updated to PSXRecomp a200c8eac.** When the game writes the same display mode again (most games do it
+  every frame), the renderer no longer stops to wait for the game. The setup program can build the game without a
+  window (`--prepare`), for RecompLauncher. Test runs: injected debug input now hands Player 1 back as a neutral pad
+  when it ends, so a held direction no longer carries into a savestate.
+
+- **Options are read with the framework's helpers.** The game reads its launcher options through PSXRecomp's shared
+  option helpers instead of its own copies of the same code. Every option does what it did before. For test runs,
+  `PC_WIDESCREEN` now takes the same values as the other ports: `16_9`, `16:9`, `21_9` or `fit`.
+
+- **Colour presets come from a shared repository.** The eight post-effect files (Polish, Vivid, Cinematic, Crisp)
+  now live in [psx-port-common](https://github.com/thypirate/psx-port-common), MIT, a submodule at `port-common/`.
+  The build copies them into `shaders/`, and kits ship them there as before. The presets look the same.
+  `git submodule update --init --recursive` fetches it.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

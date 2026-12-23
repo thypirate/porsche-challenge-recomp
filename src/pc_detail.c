@@ -565,9 +565,7 @@ static void near_rtps(struct CPUState* cpu, uint32_t a) {
 }
 
 static void read_options(void) {
-    char v[32];
-    s_view = 0;
-    if (psx_mod_current_option_value("view_distance", v, sizeof v) && !strcmp(v, "far")) s_view = PC_VIEW_FAR;
+    s_view = psx_mod_option_is("view_distance", "far") ? PC_VIEW_FAR : 0;
     const char* e = getenv("PC_VIEW");
     if (e && *e) s_view = atoi(e);
     if (s_view < 0) s_view = 0;
@@ -576,7 +574,7 @@ static void read_options(void) {
     s_back = e && *e ? atoi(e) : PC_BACK_FAR;
     e = getenv("PC_VIEW_ZSF");
     s_zsf_half = !(e && *e == '0');
-    s_car_full = psx_mod_current_option_value("car_detail", v, sizeof v) && !strcmp(v, "full");
+    s_car_full = psx_mod_option_is("car_detail", "full");
     e = getenv("PC_CAR_DETAIL");
     if (e && *e) s_car_full = *e == '1';
     e = getenv("PC_CAR_NEAR");

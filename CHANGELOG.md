@@ -34,6 +34,18 @@ launcher.
   are now their own feature, "Road Fixes" (Video group, on by default). The two-player ground fix still needs the
   8 MB RAM mode, which Full car detail turns on.
 
+- **No more short freeze the first time new game code is compiled.** On Windows, starting the background compiler
+  could stop the game for up to half a second (longer on a busy PC), and the sound could drop out, the first few
+  times after a fresh install or an update. The compiler now starts off the game's thread. (PSXRecomp update.)
+
+- **The intro movie's sound plays the way the console plays it.** Its sound (XA audio from the disc) is now
+  resampled with the PlayStation CD controller's own filter, in place of a simpler one that made it slightly louder,
+  duller in the highs and added faint high-pitched artefacts. (PSXRecomp update.)
+
+- **With no pad picked in the launcher, the pad you press becomes Player 1.** On a PC with more than one pad (or with
+  Steam's virtual pad), Player 1 could get a pad that sends nothing. Now pressing a button on another connected pad
+  moves Player 1 to it. A pad picked in the launcher never moves. (PSXRecomp update.)
+
 ## [0.1.0] - 2026-12-19
 
 The first release.

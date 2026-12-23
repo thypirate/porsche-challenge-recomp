@@ -9,6 +9,14 @@ the newest release tag; see `docs/RELEASING.md`). Releases are build kits on the
 Settings written as `PC_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
+## [Unreleased]
+
+### Fixed
+
+- **Where saves live.** `BUILD_FROM_DISC.txt` and the last line `build_from_disc.sh` prints said saves live in
+  `build-release/`. Memory cards and save states are in `saves/` at the top of the kit; `build-release/` holds the
+  settings.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

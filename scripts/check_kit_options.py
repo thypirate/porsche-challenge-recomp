@@ -52,6 +52,11 @@ ALLOWED = [
     ("*", "cache", "windows", "PSXRECOMP_CCACHE_SEED_STATS", "ON", "cache mechanics: hit/miss counts for the checks"),
     ("*", "wizard", "*", "PSX_GAME_VERSION", "<VERSION_FILE>",
      "the wizard passes no version: CMakeLists.txt's VERSION_FILE gives the kit's VERSION, the value the scripts pass"),
+    ("PorscheChallenge", "sh", "linux", "PSX_RUNTIME_IPO", "OFF",
+     "LTO is Windows-only: Linux may build with the player's system compiler, which no test covers"),
+    ("PorscheChallenge", "sh", "macos", "PSX_RUNTIME_IPO", "OFF", "LTO is Windows-only (see sh/linux)"),
+    ("PorscheChallenge", "sh", "*", "PSX_THINLTO_CACHE", "*",
+     "the ThinLTO cache only acts with PSX_RUNTIME_IPO, which is off on Linux and macOS: no effect"),
 ]
 
 

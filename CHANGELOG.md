@@ -17,6 +17,9 @@ launcher.
   PolyForm Noncommercial License 1.0.0 (listed in `LICENSE-PolyForm.md`), and so does PSXRecomp. The build kits and
   the game they build include PSXRecomp, so they are still for noncommercial use only.
 
+- **Faster on Windows.** The Windows kit now builds the game with link-time optimisation, which saves 9 to 15% of
+  the game thread's CPU time in the busiest races. Linux and macOS builds are unchanged.
+
 ### Fixed
 
 - **The side bars no longer flicker while the next championship race loads.** After a finished race, the loading

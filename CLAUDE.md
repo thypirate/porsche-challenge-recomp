@@ -173,7 +173,9 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   the setup launcher's wizard (`codegen_setup.c`'s `rebuild_cmake_options_file`) all pass it to `psxrecomp_cli.py
   rebuild --cmake-options-file`, and so does `scripts/test_build.sh`. It keeps the mod developer channel off
   (`-DPSX_MOD_DEVELOPER_CHANNEL=OFF`): mod features labelled `channel = "developer"` never reach players.
-  `scripts/check_kit_options.py` fails when a path's effective options drift; run it after touching any of them.
+  `rebuild` applies its `windows:` lines on Windows only: link-time optimisation (`-DPSX_RUNTIME_IPO=ON`, ThinLTO
+  cache off) is in the Windows flavor only, because Linux builds with the player's own compiler and no test builds
+  the game code there. `scripts/check_kit_options.py` fails when a path's effective options drift; run it after touching any of them.
 - `docs/RELEASING.md`: versions, the playtest zip, build kits and publishing. `CHANGELOG.md`: its version section becomes
   the release notes. `.github/workflows/`: `release.yml` builds, checks and publishes the kits, `check-release.yml`
   checks a published release; both are started by hand.

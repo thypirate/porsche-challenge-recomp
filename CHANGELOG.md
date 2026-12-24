@@ -41,6 +41,9 @@ launcher.
   the same in all four games moved to `port-common/smooth-motion/`. No change in play: the compiler makes the same
   machine code for the module as before.
 
+- **No console logo in the launcher.** The launcher no longer shows the PlayStation shapes next to the game title, and
+  the build kit no longer carries official box art, disc art or console logos for other consoles.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

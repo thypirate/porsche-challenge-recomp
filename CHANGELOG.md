@@ -33,6 +33,8 @@ launcher.
   The build copies them into `shaders/`, and kits ship them there as before. The presets look the same.
   `git submodule update --init --recursive` fetches it.
 
+- **Release kits come from the shared pipeline in psx-port-common.** The kit scripts, the player scripts (`Build_From_Disc.cmd`, `build_from_disc.sh`, `play.sh`) and the release workflow are now one shared copy; this port keeps only its values in `packaging/port.env`. The player scripts pick up fixes the other ports already had: `build_from_disc.sh` also takes `--bios=`, `--disc` and `--disc=`, and `play.sh` takes `--bios`.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

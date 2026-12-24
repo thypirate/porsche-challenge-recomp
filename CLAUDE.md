@@ -179,7 +179,8 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
 - `docs/RELEASING.md`: versions, the playtest zip, build kits and publishing. `CHANGELOG.md`: its version section becomes
   the release notes. `.github/workflows/`: `release.yml` builds, checks and publishes the kits, `check-release.yml`
   checks a published release; both are started by hand.
-- `scripts/`: this project's tools (release and kit scripts, `version.sh`, `smoke_boot.py`, `audit_exe.py`,
+- `scripts/`: this project's tools (release and kit scripts, `smoke_boot.py` (the game's values for
+  `port-common/tools/smoke_boot.py`),
   `make_track_saves.py`). `psxrecomp/tools/` has the framework's tools; use those, don't reimplement.
 
 ## Rules

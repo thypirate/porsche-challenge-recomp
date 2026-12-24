@@ -37,3 +37,10 @@ saves = "set2"
 slot = 2
 before = "none*20 cross*160"
 route = "cross*120 cross+left*60 cross+right*60"
+
+[[scenes]] # inside view, handbrake turn on the spot: roadside objects turn past the camera and are rebuilt (spin_emit)
+name = "alpine-interactive-spin"
+saves = "set1"
+slot = 10
+before = "none*20 cross*160 2x(cross+l2*6 cross*10) cross*300 circle+cross+right*150"
+route = "circle+cross+right*200"

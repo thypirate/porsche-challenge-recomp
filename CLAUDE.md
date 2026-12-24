@@ -19,7 +19,7 @@ This is the first port on a different engine from the Syphon Filter ports (`thyp
 engine sites, byte patterns and addresses do not. The project layout is PSXRecomp's New Project Layout
 (scaffolded 2026-12-15): game code and config at the root, `psxrecomp/` as a root-level submodule on the user's
 fork `thypirate/psxrecomp`, branch `main`, and `recomp-ui/` (the launcher) on the fork
-`thypirate/recomp-ui`, branch `feat/smaa`.
+`thypirate/recomp-ui`, branch `master`.
 
 Status (2026-12-19): first release 0.1.0. The whole game runs natively and every planned
 feature is on `main`: Smooth Motion 60 fps (one and two players), Far view, full car models, widescreen, PGXP, look

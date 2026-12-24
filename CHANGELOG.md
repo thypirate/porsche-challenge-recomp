@@ -35,6 +35,8 @@ launcher.
 
 - **Release kits come from the shared pipeline in psx-port-common.** The kit scripts, the player scripts (`Build_From_Disc.cmd`, `build_from_disc.sh`, `play.sh`) and the release workflow are now one shared copy; this port keeps only its values in `packaging/port.env`. The player scripts pick up fixes the other ports already had: `build_from_disc.sh` also takes `--bios=`, `--disc` and `--disc=`, and `play.sh` takes `--bios`.
 
+- **Unused developer debug commands removed from the scene module.** Scene debug subcommands and counters that no test script used are gone, along with the per-frame bookkeeping they needed. No change in play; the commands the test scripts use reply as before.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

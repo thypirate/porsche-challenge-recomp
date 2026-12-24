@@ -1,0 +1,39 @@
+# Values of Porsche Challenge for port-common/tools/smooth_gate.py (the Smooth Motion identity gate; usage in that file).
+# Savestates: a library as scripts/make_track_saves.py writes it (set1 = the 12 tracks, set2 slot 2 = two players).
+# A state loads only on a build with the same recompiled code and framework; a refused state ends the gate with exit 2.
+scene = "pc_scene"
+prefix = "PC_"
+disc = "disc/Porsche Challenge (USA) (En,Fr,Es).cue"
+
+[env] # Smooth Motion and the wide view as players get them; no governor: it skips in-betweens by the host's clock
+PC_60FPS = "1"
+PC_SMOOTH_GOVERNOR = "0"
+PC_WIDESCREEN = "16:9"
+
+[[scenes]] # "before" plays most of the countdown; then start, drive and steer (the camera follows)
+name = "stuttgart"
+saves = "set1"
+slot = 0
+before = "none*20 cross*160"
+route = "cross*120 cross+left*60 cross+right*60"
+
+[[scenes]]
+name = "japan"
+saves = "set1"
+slot = 2
+before = "none*20 cross*160"
+route = "cross*120 cross+right*60 cross+left*60"
+
+[[scenes]]
+name = "alpine"
+saves = "set1"
+slot = 3
+before = "none*20 cross*160"
+route = "cross*120 cross+left*60 cross+right*60"
+
+[[scenes]] # split screen, player 1 drives
+name = "two-player"
+saves = "set2"
+slot = 2
+before = "none*20 cross*160"
+route = "cross*120 cross+left*60 cross+right*60"

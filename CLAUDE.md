@@ -183,6 +183,19 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
   `port-common/tools/smoke_boot.py`),
   `make_track_saves.py`). `psxrecomp/tools/` has the framework's tools; use those, don't reimplement.
 
+## Smooth Motion identity gate
+
+Run it before and after a change to the Smooth Motion code that must not alter anything (about 4-5 minutes). It compares
+every picture, in-betweens included, and the guest state. Exit 0 = identical, 1 = different, 2 = incomplete, never a pass.
+`--saves` is `analysis/tracksaves/library-pgxp`; both builds must load those states.
+
+```sh
+python -I port-common/tools/smooth_gate.py check --values scripts/smooth_gate.toml --saves <library> \
+  --base <old build>.exe --new build-win/PorscheChallenge_Recompiled.exe --out analysis/smooth-gate/<label>
+```
+
+It does not cover compiled overlay code, the governor, Vulkan or scene functions its scenes never run.
+
 ## Rules
 
 - **Never commit** disc images, the BIOS, files extracted or unpacked from the disc, runtime dumps, `generated/`,

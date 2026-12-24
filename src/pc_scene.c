@@ -890,41 +890,6 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
     }
 }
 
-static void rect_tris(int x, int y, int w, int h, int u0, int v0, uint32_t rgb, int tex, uint32_t cmd,
-                      uint16_t clut) {
-    for (int q = 0; q < 2; q++) {
-        Tri* t = new_tri();
-        if (!t) return;
-        const int xs[2][3] = {{x, x + w, x}, {x + w, x, x + w}}, ys[2][3] = {{y, y, y + h}, {y, y + h, y + h}};
-        for (int k = 0; k < 3; k++) {
-            t->sx[k] = (int16_t)xs[q][k];
-            t->sy[k] = (int16_t)ys[q][k];
-            t->rgb[k] = rgb & 0xFFFFFFu;
-            t->u[k] = (uint8_t)(u0 + (xs[q][k] - x)); /* wraps like the GPU; limits below */
-            t->v[k] = (uint8_t)(v0 + (ys[q][k] - y));
-        }
-        t->band = (uint8_t)(!tex ? 2 : 0); /* gp0_exec_mono_rect: widened when it covers the display */
-        t->rx = (int16_t)x;
-        t->ry = (int16_t)y;
-        t->ru = (int16_t)u0;
-        t->rv = (int16_t)v0;
-        if (tex) {
-            t->textured = 2; /* rect: limits from its own extent */
-            t->m.flags |= PSX_PRESENTATION_TEXTURED;
-            if (cmd & 1) t->m.flags |= PSX_PRESENTATION_RAW_TEXTURE;
-            t->m.texpage = (uint16_t)(s_e1 & 0x9FF);
-            t->m.clut_x = (uint16_t)((clut & 0x3F) * 16);
-            t->m.clut_y = (uint16_t)((clut >> 6) & 0x1FF);
-            const int lo_u = u0, hi_u = u0 + w - 1, lo_v = v0, hi_v = v0 + h - 1;
-            t->m.uv_limits[0] = (uint16_t)((lo_u >> 8) == (hi_u >> 8) ? (lo_u & 255) : 0);
-            t->m.uv_limits[2] = (uint16_t)((lo_u >> 8) == (hi_u >> 8) ? (hi_u & 255) : 255);
-            t->m.uv_limits[1] = (uint16_t)((lo_v >> 8) == (hi_v >> 8) ? (lo_v & 255) : 0);
-            t->m.uv_limits[3] = (uint16_t)((lo_v >> 8) == (hi_v >> 8) ? (hi_v & 255) : 255);
-        }
-        if (cmd & 2) t->m.semi = (int16_t)((s_e1 >> 5) & 3);
-    }
-}
-
 /* A line as a 1-pixel-wide quad along its major axis, both end points included like the GPU's. */
 static void line(uint32_t p0, uint32_t p1, uint32_t c0, uint32_t c1, uint32_t cmd, int gour) {
     const int x0 = sext11(p0), y0 = sext11(p0 >> 16), x1 = sext11(p1), y1 = sext11(p1 >> 16);
@@ -1667,6 +1632,12 @@ static uint32_t pc_backdrop(const Rec* old, const Rec* nw, int ox, int y, int w,
     return n;
 }
 
+/* This game's part of scene_pair.h, with the functions it declares: */
+typedef struct { P3 p; float u, v, c[3], sz_bias; char how; } ClipV;
+static struct { uint64_t overlays, blended, unpaired, held; uint32_t last_old, last_new; } s_fade;
+#define SCENE_FADES_ENV "PC_SMOOTH_FADES" /* 1 / 0 overrides the launcher for a test run */
+#include "../port-common/smooth-motion/scene_pair.h" /* pairing, spinning parts, screen fades */
+
 /* Screen-space primitives (no projected vertex: the HUD, character blob shadows, wall pieces the game clipped at the
  * camera) have no tag. Their own motion comes from the same primitive in the older frame: same list, kind,
  * texture page, palette, texture coordinates and blending, at the nearest position within FIELD_MAX on every vertex.
@@ -1676,8 +1647,6 @@ static uint32_t pc_backdrop(const Rec* old, const Rec* nw, int ox, int y, int w,
  * not pair with the same image further along. Paired with the nearest, the clock's new "3" slid in from the minutes'
  * "3" two slots away and sat between slots, over its neighbours, for both in-betweens (98-106 of 158 in-betweens at
  * a countdown save; now 0). */
-#define PAIR_CANDIDATES 2048
-static uint32_t s_cand[PAIR_CANDIDATES], s_ncand;
 /* Porsche: the race sky is one gradient quad (PolyG4) at 0x800B2780 in one buffer and 0x800B27A4 in the other. Paired
  * by look, one of its two triangles sometimes found no partner: drawn at the newer frame's position beside the other
  * one's in-between, the diagonal between them opened into a black line across the sky. Its partner is the other
@@ -1718,13 +1687,6 @@ static const Tri* pc_shadow_pair(const Rec* old, const Rec* nw, uint32_t i) {
     return NULL;
 }
 static int pairable(const Tri* t) { return !t->proj && !t->hud && t->kind != 4 && t->kind != 0; }
-static void pair_index(const Rec* old) {
-    s_ncand = 0;
-    for (uint32_t i = 0; i < old->ntris && s_ncand < PAIR_CANDIDATES; i++) {
-        const Tri* t = &old->tris[i];
-        if (pairable(t) && !t->skip && !t->zero && t->ax == old->ax && t->ay == old->ay) s_cand[s_ncand++] = i;
-    }
-}
 static int same_look(const Tri* a, const Tri* b) {
     if (a->list != b->list || a->kind != b->kind || a->textured != b->textured || a->m.semi != b->m.semi) return 0;
     if (!a->textured) return 1;
@@ -1776,63 +1738,6 @@ static const Tri* pair_old(const Rec* old, const Tri* t) {
         }
     }
     return replaced && best_d ? NULL : best;
-}
-
-/* Lines pair as whole runs. The aiming reticle (lines in the scene list) is drawn in layers: the current reticle,
- * whose brackets change size every game frame while it zooms in, and dimmer copies of the last frames' reticles.
- * Each layer is a run of line packets between the scene's polygons, the runs in an order that changes with their
- * depth. Paired line by line (the nearest line of the same shape), an in-between moved some of a layer's lines
- * and drew others as the newer frame has them: two bracket sizes at once. A run pairs with the nearest older run of
- * the same lines (count, look, and the direction of each line); its lines move together from the older run to the
- * newer one, so the reticle zooms through the in-betweens. A run without such a partner is drawn as the newer frame
- * has it, whole. */
-#define LINE_RUNS 1024
-static uint32_t s_line_old[MAX_TRIS]; /* newer line triangle -> its partner in the older frame (UINT32_MAX: none) */
-static struct { uint32_t at, n; } s_old_runs[LINE_RUNS];
-static int same_line(const Tri* a, const Tri* b) {
-    if (!same_look(a, b)) return 0;
-    for (int k = 1; k < 3; k++) {
-        const int ax = a->sx[k] - a->sx[0], ay = a->sy[k] - a->sy[0];
-        const int bx = b->sx[k] - b->sx[0], by = b->sy[k] - b->sy[0];
-        if ((ax > 0) != (bx > 0) || (ax < 0) != (bx < 0) || (ay > 0) != (by > 0) || (ay < 0) != (by < 0)) return 0;
-    }
-    return 1;
-}
-static void line_pair(const Rec* old, const Rec* nw) {
-    uint32_t nruns = 0;
-    for (uint32_t i = 0; i < old->ntris && nruns < LINE_RUNS;) {
-        if (old->tris[i].kind != 3) { i++; continue; }
-        const uint32_t j = line_run_end(old, i);
-        s_old_runs[nruns].at = i;
-        s_old_runs[nruns++].n = j - i;
-        i = j;
-    }
-    for (uint32_t i = 0; i < nw->ntris;) {
-        if (nw->tris[i].kind != 3) { i++; continue; }
-        const uint32_t j = line_run_end(nw, i), n = j - i;
-        uint32_t best = UINT32_MAX;
-        int best_d = (int)FIELD_MAX + 1;
-        for (uint32_t r = 0; r < nruns && best_d; r++) {
-            if (s_old_runs[r].n != n) continue;
-            int d = 0;
-            for (uint32_t m = 0; m < n && d < best_d; m++) {
-                const Tri *t = &nw->tris[i + m], *q = &old->tris[s_old_runs[r].at + m];
-                if (q->skip || q->zero || q->ax != old->ax || q->ay != old->ay || !same_line(t, q)) { d = best_d; break; }
-                for (int k = 0; k < 3; k++) {
-                    const int ex = abs((t->sx[k] + t->dx) - (q->sx[k] + q->dx));
-                    const int ey = abs((t->sy[k] + t->dy) - (q->sy[k] + q->dy));
-                    if (ex > d) d = ex;
-                    if (ey > d) d = ey;
-                }
-            }
-            if (d < best_d) {
-                best_d = d;
-                best = s_old_runs[r].at;
-            }
-        }
-        for (uint32_t m = 0; m < n; m++) s_line_old[i + m] = best == UINT32_MAX ? UINT32_MAX : best + m;
-        i = j;
-    }
 }
 
 /* A projected vertex in between: its tag's older position lerped to the newer one ('L'), or the newer one when the
@@ -2161,8 +2066,6 @@ static int s_spin_far = 1; /* render_pair's far path */
 static int s_spin_under = 1; /* underlay */
 static int s_spin_drop = 1; /* render_pair: untextured pieces the GPU would drop */
 static int s_spin_word = 1; /* render_pair: the game's own near-plane corners, spin_word */
-static int s_spin_hold; /* 1: the previous near-rotor hold */
-static int s_spin_rebuild = 1; /* 0 with s_spin_hold 0: the original turn of the cut pieces */
 static struct {
     uint64_t fits, spun, verts, clipped, dropped, words, under, near, path[4];
     uint64_t rebuilt, fallback;
@@ -2172,7 +2075,6 @@ static const Spin* spin_group(uint32_t grp) {
     const Spin* g = s_spin_on && !(s_wheel_on && is_wheel(grp)) ? spin_find(grp, 0) : NULL;
     return g && g->ok == 1 ? g : NULL;
 }
-static const Spin* spin_of(const Tri* t) { return spin_group(t->grp); }
 /* A wheel's in-between place (pc_wheel_place): the car's draw call with the most paired corners and a rigid fit
  * (spin_fit's R, t: newer = R older + t in its view space) takes the newer corner back to the older frame; the
  * corner goes alpha of the way from there to its newer place. 0: no wheel, or no fitted body (the wheel follows the
@@ -2202,39 +2104,6 @@ static void pc_wheel_place(const Spin* g, double alpha, P3* p) {
     p->x = (float)(m[0] * g->fx);
     p->y = (float)(m[1] * g->fy);
     p->z = (float)m[2];
-}
-static int spin_near(const Tri* t) {
-    const Spin* g = s_spin_hold || s_spin_rebuild ? spin_of(t) : NULL;
-    return g && g->near;
-}
-/* The older frame's projection of a corner (its own triangle's, else the vertex's; not the drawn position), view
- * space. */
-static int spin_pair(const Rec* old, const Tri* t, int k, double o[3], double p[3]) { /* f: the older frame's too */
-    if (!t->tok[k] || fabsf(t->p[k].z) < 1.0f) return 0;
-    P3 q;
-    int got = 0;
-    const Tri* ot = otri_find(old, t);
-    for (int j = 0; ot && j < 3 && !got; j++)
-        if (ot->tok[j] == t->tok[k]) {
-            if (fabsf(ot->f[0] - t->f[0]) > 0.01f * t->f[0] || fabsf(ot->f[1] - t->f[1]) > 0.01f * t->f[1]) return 0;
-            q = ot->p[j];
-            q.x += (float)(ot->dx - t->dx) * q.z;
-            q.y += (float)(ot->dy - t->dy) * q.z;
-            got = 1;
-        }
-    if (!got) {
-        const uint32_t hh = map_find(old, t->tok[k]);
-        if (hh == MAP_SIZE || old->key[hh] != t->tok[k] || old->amb[hh] == 1) return 0;
-        q = old->val[hh];
-        float dx, dy;
-        old_offset(old, hh, t, &dx, &dy);
-        q.x += dx * q.z;
-        q.y += dy * q.z;
-    }
-    if (fabsf(q.z) < 1.0f || !t->f[0] || !t->f[1]) return 0;
-    o[0] = q.x / t->f[0]; o[1] = q.y / t->f[1]; o[2] = q.z;
-    p[0] = t->p[k].x / t->f[0]; p[1] = t->p[k].y / t->f[1]; p[2] = t->p[k].z;
-    return 1;
 }
 static void spin_fit(const Rec* old, const Rec* nw) {
     const uint64_t os = atomic_load(&old->seq), ns = atomic_load(&nw->seq);
@@ -2377,21 +2246,11 @@ static void lerp_p(const Rec* nw, const Tri* t, int k, const P3* q, const P3* p,
     out->y = (float)(q->y + (p->y - q->y) * alpha);
     out->z = (float)(q->z + (p->z - q->z) * alpha);
 }
-static char lerp_vertex(const Rec* old, const Rec* nw, const Tri* t, int k, double alpha, P3* out) {
-    *out = t->p[k];
-    if (!t->tok[k]) return 'P';
-    P3 q;
-    const char c = old_vertex(old, nw, t, t->tok[k], &t->p[k], (t->world >> k) & 1, &q);
-    if (!has_old(c)) return c;
-    lerp_p(nw, t, k, &q, &t->p[k], alpha, out);
-    return c;
-}
 
 /* Near-plane clipping in between, as the native frames do it (gpu.c native_wide_projective_draw, near_z of the
  * projection): the homogeneous projection (x*z, y*z, z) is linear in view space, so the polygon is cut at
  * z = near_z by linear interpolation of position, texture coordinates and colour, and drawn as one or two
  * triangles. Without it, a wall passing the camera was drawn in between from the game's clamped screen shape. */
-typedef struct { P3 p; float u, v, c[3], sz_bias; char how; } ClipV;
 static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
     int n = 0;
     for (int k = 0; k < 3; k++) {
@@ -2507,7 +2366,6 @@ static uint32_t triset_find(uint64_t k) { /* the newer frame's index, UINT32_MAX
     }
     return UINT32_MAX;
 }
-static int triset_has(uint64_t k) { return triset_find(k) != UINT32_MAX; }
 /* Level triangles that only the older frame draws (the newer frame dropped them or cut the wall into other pieces) are
  * drawn in the older frame's draw order: before the newer frame's copy of the next older triangle that both frames
  * draw, after the newer scene list without one (gone_build, s_late). Under the whole scene, the farther walls the game
@@ -2702,49 +2560,6 @@ static struct { uint64_t frames, tris, drawn, turned, no_anchor, no_vertex, cull
  * opaque triangle ahead of its anchor that covers a point of it, nearer there or within a tenth of its depth, in
  * either frame (each corner from that frame's record, else rep_fit's camera map; unknown: under the scene). Both: a
  * wall leaving the view is off screen in the newer frame, where nothing is drawn beside it. */
-typedef struct { float x[5], y[5], z[5]; int n; } LatePts;
-/* Points of a triangle (view space): the centroid of its part in front of the camera and halfway to each corner. */
-static int late_points(const P3 tp[3], LatePts* s) {
-    ClipV tv[3] = {0}, tc[4];
-    memset(tv, 0, sizeof tv);
-    for (int k = 0; k < 3; k++) tv[k].p = tp[k];
-    const int tn = clip_near(tv, 1.0f, tc);
-    if (tn < 3) return 0;
-    P3 c = {0, 0, 0};
-    for (int k = 0; k < tn; k++) { c.x += tc[k].p.x / tn; c.y += tc[k].p.y / tn; c.z += tc[k].p.z / tn; }
-    s->n = 1 + tn;
-    for (int q = 0; q < s->n; q++) {
-        const P3 e = q ? tc[q - 1].p : c;
-        const float x = (c.x + e.x) / 2, y = (c.y + e.y) / 2, z = (c.z + e.z) / 2;
-        s->x[q] = x / z;
-        s->y[q] = y / z;
-        s->z[q] = z;
-    }
-    return 1;
-}
-/* A triangle (view space) covers one of the points, nearer there or within a tenth of its depth. */
-static int late_covers(const P3 up[3], const LatePts* s) {
-    ClipV cv[3] = {0}, co[4]; /* its part in front of the camera (a wall beside it reaches behind) */
-    memset(cv, 0, sizeof cv);
-    for (int k = 0; k < 3; k++) cv[k].p = up[k];
-    const int nv = clip_near(cv, 1.0f, co);
-    for (int f = 0; f + 2 < nv; f++) {
-        const P3* v[3] = {&co[0].p, &co[f + 1].p, &co[f + 2].p};
-        float ux[3], uy[3];
-        for (int k = 0; k < 3; k++) { ux[k] = v[k]->x / v[k]->z; uy[k] = v[k]->y / v[k]->z; }
-        const float d = (uy[1] - uy[2]) * (ux[0] - ux[2]) + (ux[2] - ux[1]) * (uy[0] - uy[2]);
-        if (fabsf(d) < 1e-6f) continue;
-        for (int q = 0; q < s->n; q++) {
-            const float b0 = ((uy[1] - uy[2]) * (s->x[q] - ux[2]) + (ux[2] - ux[1]) * (s->y[q] - uy[2])) / d;
-            const float b1 = ((uy[2] - uy[0]) * (s->x[q] - ux[2]) + (ux[0] - ux[2]) * (s->y[q] - uy[2])) / d;
-            const float b2 = 1.0f - b0 - b1;
-            if (b0 < 0 || b1 < 0 || b2 < 0) continue;
-            const float iz = b0 / v[0]->z + b1 / v[1]->z + b2 / v[2]->z; /* 1/z is affine on screen */
-            if (iz * s->z[q] * 1.1f > 1.0f) return 1;
-        }
-    }
-    return 0;
-}
 /* Per newer frame (late_prep): each candidate cover's screen box in either frame and its older corners, so
  * late_anchor tests late_covers only where a point of the older-only triangle falls in the box. The box is taken
  * from the same clipped corners late_covers tests (plus half a pixel), so the anchors are the ones a full scan
@@ -2885,12 +2700,6 @@ static void gone_build(const Rec* old, const Rec* nw) {
     qsort(s_late, s_nlate, sizeof s_late[0], gone_cmp);
 }
 /* An older-only triangle in between (s_gone[j]), drawn with the draw offset of its anchor. */
-static void emit_depth(PsxPresentationTriangle* out, const Tri* t) {
-    if (!t->depth) return;
-    out->flags |= t->depth;
-    s_pv.depth++;
-}
-
 static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alpha, int ox, int y, int cx0, int cx1,
                           int h, int wide_w, uint32_t n) {
     const Tri* t = &old->tris[s_gone[j].old];
@@ -3106,34 +2915,8 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
  * older frame lacks (the first frame of a fade, a one-frame flash) is drawn as the newer frame has it, as before.
  * Launcher: Mods > Smooth Motion > Screen fades (auto: smooth, but the original steps when vertex correction is off,
  * the Classic picture); SF1_SMOOTH_FADES=1 / 0 overrides it; mod_cmd pc_scene fade0 / fade1 / fade. */
-static struct { uint64_t overlays, blended, unpaired, held; uint32_t last_old, last_new; } s_fade;
 static int fade_same(const Tri* a, const Tri* b) {
     return a->list == b->list && a->kind == b->kind && a->m.semi == b->m.semi && fade_overlay(a) && same_place(a, b);
-}
-static void fade_color(const Rec* old, const Rec* nw, uint32_t ti, double alpha, PsxPresentationTriangle* o) {
-    s_fade.overlays++;
-    const Tri* t = &nw->tris[ti];
-    /* The k-th such overlay of the newer frame pairs with the k-th of the older one: the game can draw several at one
-     * place (night vision's green additive rectangle over the level's own), each with its own colour. */
-    uint32_t rank = 0;
-    for (uint32_t i = 0; i < ti; i++)
-        if (nw->tris[i].ax == nw->ax && nw->tris[i].ay == nw->ay && fade_same(&nw->tris[i], t)) rank++;
-    const Tri* q = NULL;
-    for (uint32_t i = 0; i < old->ntris && !q; i++) {
-        const Tri* c = &old->tris[i];
-        if (c->ax == old->ax && c->ay == old->ay && fade_same(c, t) && !rank--) q = c;
-    }
-    if (!q) { s_fade.unpaired++; return; }
-    if (q->rgb[0] == t->rgb[0]) return;
-    float c0[3];
-    vertex_color(q, 0, c0);
-    for (int k = 0; k < 3; k++) {
-        float* c = o->vertices[k].color;
-        for (int i = 0; i < 3; i++) c[i] = (float)(c0[i] + (c[i] - c0[i]) * alpha);
-    }
-    s_fade.blended++;
-    s_fade.last_old = q->rgb[0];
-    s_fade.last_new = t->rgb[0];
 }
 
 /* An older frame's screen fade the newer frame lacks, held in between. On a light frame libgpu's queue drains before
@@ -3239,40 +3022,6 @@ static uint32_t spin_emit(const Spin* g, const Tri* t, PsxPresentationMaterial m
         emit_depth(triangle, t);
         s_out_fix[n] = 0;
         s_out_mat[n++] = m;
-    }
-    return n;
-}
-
-static uint32_t spin_emit_source(const Spin* spin, const Tri* anchor, const SubSource* source,
-                                 PsxPresentationMaterial m, uint64_t texture, double alpha,
-                                 int ox, int y, uint32_t identity, uint32_t n) {
-    Tri t = *anchor;
-    if (source) {
-        t.near_z = source->nz;
-        t.tracked = 1;
-        m.texpage = source->tpage;
-        m.clut_x = (uint16_t)((source->clut & 0x3Fu) * 16);
-        m.clut_y = (uint16_t)((source->clut >> 6) & 0x1FFu);
-        m.flags |= PSX_PRESENTATION_TEXTURED;
-        m.flags &= ~PSX_PRESENTATION_RAW_TEXTURE;
-        if (source->cmd & 1) m.flags |= PSX_PRESENTATION_RAW_TEXTURE;
-        m.semi = source->cmd & 2 ? (int16_t)((m.texpage >> 5) & 3) : -1;
-    }
-    if (m.semi < 0 && !t.depth && gte_geometry_correction_enabled() && gl_renderer_get_pgxp_depth())
-        t.depth = PSX_PRESENTATION_SCENE_DEPTH;
-    if (!source) return spin_emit(spin, &t, m, texture, alpha, ox, y, identity, n);
-
-    static const unsigned split[2][3] = {{0, 1, 2}, {1, 2, 3}};
-    for (int half = 0; half < (source->n == 4 ? 2 : 1); half++) {
-        for (int k = 0; k < 3; k++) {
-            const unsigned v = split[half][k];
-            t.p[k] = source->p[v];
-            t.native_sz[k] = source->sz[v];
-            t.u[k] = (uint8_t)source->uv[v];
-            t.v[k] = (uint8_t)(source->uv[v] >> 8);
-            t.rgb[k] = source->rgb[v];
-        }
-        n = spin_emit(spin, &t, m, texture, alpha, ox, y, identity, n);
     }
     return n;
 }
@@ -4517,20 +4266,6 @@ static int command(const char* args, char* reply, int cap) {
         (unsigned long long)(s_pv.rendered ? s_pv.build_ns / s_pv.rendered / 1000 : 0),
         (unsigned long long)(s_pv.rendered ? s_pv.gpu_ns / s_pv.rendered / 1000 : 0),
         (unsigned long long)(s_pv.max_ns / 1000));
-}
-
-static void read_fades(void) {
-    s_fades = psx_mod_option_is("fades", "smooth")     ? FADES_SMOOTH
-            : psx_mod_option_is("fades", "original") ? FADES_ORIGINAL
-                                                      : FADES_AUTO;
-    const char* e = getenv("PC_SMOOTH_FADES"); /* 1 / 0 overrides the launcher for a test run */
-    if (e && *e) s_fades = *e == '0' ? FADES_ORIGINAL : FADES_SMOOTH;
-}
-static int option_changed(const char* option_id, const char* value) {
-    (void)value;
-    if (!option_id || strcmp(option_id, "fades")) return 0; /* the frame rate takes effect at the next start */
-    read_fades();
-    return 1;
 }
 
 static void activate(void) {

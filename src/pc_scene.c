@@ -811,8 +811,11 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
          * them (a sliver whose integer corners are collinear is still drawn, e.g. along a face plate's edge), else
          * at the words. Before the weld: the weld collapses thin slivers too (a face plate's corners joined to the
          * head's at the mouth line, brow and chin), which have an area in between; skipped there, they left thin
-         * dark cracks across Logan's face in the in-betweens. */
-        t->zero = fabsf((t->ux[1] - t->ux[0]) * (t->uy[2] - t->uy[0]) - (t->uy[1] - t->uy[0]) * (t->ux[2] - t->ux[0])) < 1e-4f;
+         * dark cracks across Logan's face in the in-betweens. A packet drawn from its projection (sat) is not collapsed by
+         * its words: two corners beside the camera can saturate to the same word while the projected triangle has an area.
+         * Left out as collapsed, it opened a wedge of the older picture (pc_backdrop) in the ground or barrier beside the
+         * camera, in the in-betweens only (largest on USA and Alpine, over 1000 native pixels). */
+        t->zero = !sat && fabsf((t->ux[1] - t->ux[0]) * (t->uy[2] - t->uy[0]) - (t->uy[1] - t->uy[0]) * (t->ux[2] - t->ux[0])) < 1e-4f;
     }
 }
 

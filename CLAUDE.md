@@ -245,6 +245,6 @@ It does not cover compiled overlay code, the governor, Vulkan or scene functions
   Change a preset in psx-port-common and bump the pointer in every port. A file of the same name committed in
   `shaders/` (`git add -f`; none today) overrides the shared one for this game only.
   `smooth-motion/` holds the part of `src/pc_scene.c` that is the same in every game (static functions, included by
-  that file; its records, hooks, `SCENE_*` settings and the functions `scene_pair.h` declares stay there): change it
-  there and run the Smooth Motion identity gate in every port.
+  that file; its records, hooks, `SCENE_*` settings and the functions `scene_frame.h` and `scene_pair.h` declare stay
+  there): change it there and run the Smooth Motion identity gate in every port.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.

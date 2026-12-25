@@ -48,7 +48,7 @@ static uint32_t camera_handoff(void) { return 0; }
 static int s_render_decline; /* 1: build each in-between, then show the native frame (was debug rd1) */
 /* 0: build each in-between but skip the presentation renderer (module cost alone; was debug gr0) */
 static int s_gpu_render_on = 1;
-static int s_render_on = 1, s_walk_on = 1, s_field_on = 1, s_pair_on = 1; /* debug: mod_cmd pc_scene r0/r1, w0/w1 */
+static int s_render_on = 1, s_field_on = 1, s_pair_on = 1; /* debug: mod_cmd pc_scene r0/r1 */
 
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Source tags                                                                                                   */
@@ -1037,7 +1037,7 @@ static int post_list(uint32_t n0) {
 static void ot_dma(struct CPUState* cpu, uint32_t a) {
     (void)a;
     car_depth_flush();
-    if (!on() || !s_rec || !s_walk_on) return;
+    if (!on() || !s_rec) return;
     if (!s_fill) s_fill = rec_begin();
     s_walk.lists++;
     sprite_bind();
@@ -1355,13 +1355,12 @@ static void probe_raw(const Tri* t, const char* how, int ox, int y) { /* debug: 
  * cannot place -- the hardware shows what that buffer held two frames before, and nobody sees a hole. The
  * in-between starts from a cleared target, so the same hole showed as a black wedge for one vblank. It starts
  * instead from the older frame's finished image (the newer record's VRAM snapshot, taken after the older frame was
- * drawn), as stale as the hardware's and closer in time. Debug: mod_cmd pc_scene bd0 / bd1.
+ * drawn), as stale as the hardware's and closer in time. Debug: mod_cmd pc_scene bd.
  * Native-wide: the snapshot holds the 4:3 part only (VRAM), and the margins come from the wide surface, which no
  * snapshot reaches. The old image fills the 4:3 columns and its edge columns are stretched over the margins. Without
  * it, the car rolled on its roof at Stuttgart left a hole under the tilted sky quad (no polygon there in either game
  * frame) that the game frames showed with their old pixels and every in-between showed black: a black wedge
  * flickering at 30 Hz (2026-12-16, ring capture frames 685-691). */
-static int s_backdrop_on = 1;
 static struct { uint64_t frames, tris; } s_bd;
 /* One backdrop block: VRAM columns sx..sx+bw-1 (sx 64-aligned) at output columns X0..X1; bw == 0 samples column sx
  * alone, stretched (the wide margins). */
@@ -1403,7 +1402,7 @@ static uint32_t pc_backdrop_block(const Rec* nw, int sx, int bw, float X0, float
     return n;
 }
 static uint32_t pc_backdrop(const Rec* old, const Rec* nw, int ox, int y, int w, int h, int cx0, int cx1, uint32_t n) {
-    if (!s_backdrop_on || !nw->texture || (old->ax & 63) || w <= 0 || n + 24 > MAX_TRIS) return n;
+    if (!nw->texture || (old->ax & 63) || w <= 0 || n + 24 > MAX_TRIS) return n;
     s_bd.frames++;
     for (int row = 0; row < h;) {
         const int sy = old->ay + row, v0 = sy & 255;
@@ -1890,7 +1889,7 @@ static void spin_fit(const Rec* old, const Rec* nw) {
      * none with Smooth Motion off, nor in Classic without it). Rebuild such a part from its original polygons
      * when the newer or older frame draws a piece of it beside the camera
      * (saturated word, a vertex without projection or far from it, an affine subdivision piece), or a vertex turned
-     * by a third or two thirds of the turn comes within twice the near plane (s_spin_hold 0). */
+     * by a third or two thirds of the turn comes within twice the near plane. */
     for (int pass = 0; pass < 2; pass++) {
         const Rec* r = pass ? old : nw;
         for (uint32_t i = 0; i < r->ntris; i++) {
@@ -1926,7 +1925,6 @@ static void lerp_p(const Rec* nw, const Tri* t, int k, const P3* q, const P3* p,
     out->z = (float)(q->z + (p->z - q->z) * alpha);
 }
 
-static int s_clip_box = 1; /* A/B: SF1_CLIP_BOX=0 cuts at the near plane only */
 static struct { uint64_t tris, out; } s_clip;
 static uint64_t s_scr_near; /* in-between triangles drawn at the GPU's positions beside the camera */
 
@@ -1942,8 +1940,7 @@ static uint64_t s_t0;
  * vertex when the newer frame transformed it, otherwise the inverse of rep_fit's camera map), so the newer frame's
  * triangles cover them wherever they exist; those with every corner tagged and projected are drawn in the older
  * frame's draw order instead (s_late). Opaque level triangles of the scene list only (underlay()):
- * semi-transparent ones would blend twice where they overlap. Debug: mod_cmd pc_scene u0/u1. */
-static int s_under_on = 1;
+ * semi-transparent ones would blend twice where they overlap. Debug: mod_cmd pc_scene under. */
 static struct { uint64_t frames, tris, no_map; } s_under;
 #define TRISET_BITS 16
 #define TRISET_SIZE (1u << TRISET_BITS)
@@ -1991,7 +1988,6 @@ static uint8_t s_late_mark[MAX_TRIS];
 /* only < 0: every older-only triangle but the late ones; else that one late triangle. */
 static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, int y, int cx0, int cx1, int h,
                          int wide_w, uint32_t n, int only) {
-    if (!s_under_on) return n;
     /* Also without a camera map (rep_fit failed): carried by the newer records alone (Tokyo door frame strafing: a
      * hole beside the frame for one in-between). */
     triset_build(nw);
@@ -2140,14 +2136,13 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
  * (unless the older frame drew the same triangle turned the other way: double sided), and the older frame's
  * triangles the newer one lacks carried to the newer positions of their vertices (every vertex the renderers
  * transform is in the newer record, drawn or not: seal()), in the draw order beside the first newer triangle that
- * shares a corner with them. Debug: mod_cmd pc_scene g0 / g1, "gone" counts. */
+ * shares a corner with them. Debug: mod_cmd pc_scene gone, counts. */
 #define GONE_CAP 4096u
 #define FIRST_SIZE 32768u
 static struct { uint64_t tok; uint32_t idx; } s_first[FIRST_SIZE];
 static struct { uint32_t old, anchor; } s_gone[GONE_CAP];
 static uint32_t s_ngone, s_gone_at;
 static uint64_t s_gone_seq;
-static int s_gone_on = 1;
 static struct { uint64_t frames, tris, drawn, turned, no_anchor, no_vertex, culled_new; } s_gn;
 /* The game's draw order is not a depth order from one frame to the next, and the newer frame cuts a wall into other
  * pieces than the older one. Drawn over the newer pieces of its own wall, an older-only triangle's texture showed
@@ -2580,12 +2575,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     otri_build(old);
     spin_fit(old, nw);
     s_gone_at = 0;
-    if (s_gone_on) gone_build(old, nw);
-    else {
-        s_ngone = 0, s_gone_seq = 0;
-        s_nlate = 0;
-        memset(s_late_mark, 0, old->ntris);
-    }
+    gone_build(old, nw);
     s_late_at = 0;
     if (s_sprite_on) sprite_die_build(old, nw);
     else s_nsdie = s_sdie_at = 0;
@@ -2625,7 +2615,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         const SubSource* source = t->sub_source && t->sub_source <= nw->nsub_sources
                                       ? &nw->sub_sources[t->sub_source - 1]
                                       : NULL;
-        const Spin* spin = s_spin_rebuild && !s_spin_hold ? spin_group(source && source->grp ? source->grp : t->grp) : NULL;
+        const Spin* spin = spin_group(source && source->grp ? source->grp : t->grp);
         const int rebuild = spin && spin->near;
         const int original = rebuild && spin_has_original(nw, t, source);
         /* Missing source geometry keeps the existing hold. A zero-area game packet can still carry a source
@@ -2839,9 +2829,8 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
             }
             if ((behind && t->gpu_clip) || t->sat || spin_clip || sg) {
                 int nv = clip_near(cv, t->near_z, co);
-                if (s_clip_box)
-                    nv = clip_box(co, nv, t->dx + ox, t->dy + y, m.clip[0] - 1.0, m.clip[2] + 2.0, m.clip[1] - 1.0,
-                                  m.clip[3] + 2.0);
+                nv = clip_box(co, nv, t->dx + ox, t->dy + y, m.clip[0] - 1.0, m.clip[2] + 2.0, m.clip[1] - 1.0,
+                              m.clip[3] + 2.0);
                 s_clip.tris++;
                 for (int k = 0; k < 3; k++) {
                     if (t->tok[k]) tokened++;
@@ -2961,7 +2950,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 for (int k = 0; k < 3; k++)
                     for (int c = 0; c < 3; c++) o->vertices[k].color[c] *= (float)alpha;
         }
-        if (s_gone_on && !screen_used && gone_turned(old, nw, t, o, how)) continue; /* faces away in between */
+        if (!screen_used && gone_turned(old, nw, t, o, how)) continue; /* faces away in between */
         int paired = 0;
         const Tri* shadow = s_pair_on && !band && !t->hud ? pc_shadow_pair(old, nw, i) : NULL;
         if (s_pair_on && (pairable(t) || shadow) && !band) {
@@ -3446,7 +3435,6 @@ static int provider_draw(int x, int y, int w, int h, int crop[4]) {
 static int command(const char* args, char* reply, int cap) {
     if (!args) args = "";
     if (args[0] == 'r' && (args[1] == '0' || args[1] == '1')) s_render_on = args[1] == '1';
-    if (args[0] == 'w' && (args[1] == '0' || args[1] == '1')) s_walk_on = args[1] == '1';
     if (!strcmp(args, "pcs")) /* Porsche capture: hook hits and tag results */
         return snprintf(reply, (size_t)cap, "{\"rtpt\":%llu,\"rtps\":%llu,\"entries\":%llu,\"bad\":%llu,"
                         "\"sources\":%llu,\"no_projection\":%llu,\"bound\":%llu,\"bind_full\":%llu,"
@@ -3611,12 +3599,10 @@ static int command(const char* args, char* reply, int cap) {
                         (unsigned long long)s_fade.unpaired, (unsigned long long)s_fade.held, s_fade.last_old,
                         s_fade.last_new);
     }
-    if (!strcmp(args, "u0") || !strcmp(args, "u1") || !strcmp(args, "under")) {
-        if (args[0] == 'u' && args[1] != 'n') s_under_on = args[1] == '1';
-        return snprintf(reply, (size_t)cap, "{\"under\":%d,\"frames\":%llu,\"tris\":%llu,\"no_map\":%llu}",
-                        s_under_on, (unsigned long long)s_under.frames, (unsigned long long)s_under.tris,
+    if (!strcmp(args, "under"))
+        return snprintf(reply, (size_t)cap, "{\"under\":1,\"frames\":%llu,\"tris\":%llu,\"no_map\":%llu}",
+                        (unsigned long long)s_under.frames, (unsigned long long)s_under.tris,
                         (unsigned long long)s_under.no_map);
-    }
     if (!strcmp(args, "cdepth")) /* close-up car sorting: store addresses marked */
         return snprintf(reply, (size_t)cap, "{\"on\":%d,\"marked\":%llu}", pc_detail_car_depth(),
                         (unsigned long long)s_dmarked);
@@ -3635,25 +3621,22 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "\"\"]}");
     }
-    if (!strcmp(args, "g0") || !strcmp(args, "g1") || !strcmp(args, "gone")) { /* back faces (gone_build) */
-        if (args[1] == '0' || args[1] == '1') s_gone_on = args[1] == '1';
+    if (!strcmp(args, "gone")) /* back faces (gone_build) */
         return snprintf(reply, (size_t)cap,
-                        "{\"on\":%d,\"frames\":%llu,\"tris\":%llu,\"drawn\":%llu,\"turned\":%llu,\"no_anchor\":%llu,"
+                        "{\"on\":1,\"frames\":%llu,\"tris\":%llu,\"drawn\":%llu,\"turned\":%llu,\"no_anchor\":%llu,"
                         "\"no_vertex\":%llu,\"culled_new\":%llu,\"last\":%u}",
-                        s_gone_on, (unsigned long long)s_gn.frames, (unsigned long long)s_gn.tris,
+                        (unsigned long long)s_gn.frames, (unsigned long long)s_gn.tris,
                         (unsigned long long)s_gn.drawn, (unsigned long long)s_gn.turned,
                         (unsigned long long)s_gn.no_anchor, (unsigned long long)s_gn.no_vertex,
                         (unsigned long long)s_gn.culled_new, s_ngone);
-    }
-    if (!strncmp(args, "spin", 4) && (!args[4] || ((args[4] == '0' || args[4] == '1') && !args[5]))) {
+    if (!strcmp(args, "spin")) {
         /* spinning parts (spin_fit): the last pair's drawing calls with a fitted motion, largest first */
-        if (args[4]) s_spin_on = args[4] == '1';
-        int o = snprintf(reply, (size_t)cap, "{\"on\":%d,\"far\":%d,\"under_skip\":%d,\"fits\":%llu,\"spun\":%llu,\"verts\":%llu,\"clipped\":%llu,\"drop\":%d,\"dropped\":%llu,\"word\":%d,\"words\":%llu,\"under\":%llu,\"hold\":%d,\"near\":%llu,\"path\":\"%llu %llu %llu %llu\",\"groups\":%u,"
-                         "\"rebuild\":%d,\"rebuilt\":%llu,\"fallback\":%llu,\"turn_deg\":[%.2f,%.2f],\"g\":[",
-                         s_spin_on, s_spin_far, s_spin_under, (unsigned long long)s_spins.fits, (unsigned long long)s_spins.spun,
-                         (unsigned long long)s_spins.verts, (unsigned long long)s_spins.clipped, s_spin_drop, (unsigned long long)s_spins.dropped, s_spin_word, (unsigned long long)s_spins.words, (unsigned long long)s_spins.under, s_spin_hold, (unsigned long long)s_spins.near, (unsigned long long)s_spins.path[0],
+        int o = snprintf(reply, (size_t)cap, "{\"on\":1,\"far\":%d,\"under_skip\":%d,\"fits\":%llu,\"spun\":%llu,\"verts\":%llu,\"clipped\":%llu,\"drop\":%d,\"dropped\":%llu,\"word\":%d,\"words\":%llu,\"under\":%llu,\"hold\":0,\"near\":%llu,\"path\":\"%llu %llu %llu %llu\",\"groups\":%u,"
+                         "\"rebuild\":1,\"rebuilt\":%llu,\"fallback\":%llu,\"turn_deg\":[%.2f,%.2f],\"g\":[",
+                         s_spin_far, s_spin_under, (unsigned long long)s_spins.fits, (unsigned long long)s_spins.spun,
+                         (unsigned long long)s_spins.verts, (unsigned long long)s_spins.clipped, s_spin_drop, (unsigned long long)s_spins.dropped, s_spin_word, (unsigned long long)s_spins.words, (unsigned long long)s_spins.under, (unsigned long long)s_spins.near, (unsigned long long)s_spins.path[0],
                          (unsigned long long)s_spins.path[1], (unsigned long long)s_spins.path[2],
-                         (unsigned long long)s_spins.path[3], s_nspin, s_spin_rebuild,
+                         (unsigned long long)s_spins.path[3], s_nspin,
                          (unsigned long long)s_spins.rebuilt, (unsigned long long)s_spins.fallback,
                          s_spins.turn[0], s_spins.turn[1]);
         uint8_t done[SPIN_CAP] = {0};
@@ -3713,11 +3696,9 @@ static int command(const char* args, char* reply, int cap) {
     if (!strcmp(args, "up"))
         return snprintf(reply, (size_t)cap, "{\"n\":%llu,\"in_area\":%llu,\"last\":\"%08X\",\"wh\":\"%08X\"}",
                         (unsigned long long)s_up.n, (unsigned long long)s_up.in_area, s_up.last, s_up.wh);
-    if (!strcmp(args, "bd0") || !strcmp(args, "bd1") || !strcmp(args, "bd")) {
-        if (args[2]) s_backdrop_on = args[2] == '1';
-        return snprintf(reply, (size_t)cap, "{\"backdrop\":%d,\"frames\":%llu,\"tris\":%llu}", s_backdrop_on,
+    if (!strcmp(args, "bd"))
+        return snprintf(reply, (size_t)cap, "{\"backdrop\":1,\"frames\":%llu,\"tris\":%llu}",
                         (unsigned long long)s_bd.frames, (unsigned long long)s_bd.tris);
-    }
     const uint64_t seq = s_rec ? atomic_load(&s_rt_latest) : 0;
     const Rec* r = seq ? &s_rec[seq % SLOTS] : NULL;
     return snprintf(reply, (size_t)cap,
@@ -3765,8 +3746,6 @@ static void activate(void) {
     s_on = psx_mod_option_is("frame_rate", "smooth");
     const char* e = getenv("PC_60FPS");
     if (e && *e) s_on = *e == '1';
-    const char* cb = getenv("PC_CLIP_BOX");
-    if (cb && *cb) s_clip_box = *cb != '0';
     const char* gv = getenv("PC_SMOOTH_GOVERNOR"); /* 0: draw every in-between (A/B of the time budget) */
     if (gv && *gv) s_gov_on = *gv != '0';
     const char* wc = getenv("PC_WHEEL_CARRY"); /* 0: wheels without pc_wheel_place (A/B for a playtest) */

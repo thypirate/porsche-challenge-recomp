@@ -32,7 +32,7 @@ launcher.
 
 ### Changed
 
-- **Framework updated to PSXRecomp 0d941758.** When the game writes the same display mode again (most games do it
+- **Framework updated to PSXRecomp 2e7536b1.** When the game writes the same display mode again (most games do it
   every frame), the renderer no longer stops to wait for the game. The setup program can build the game without a
   window (`--prepare`), for RecompLauncher. Test runs: injected debug input now hands Player 1 back as a neutral pad
   when it ends, so a held direction no longer carries into a savestate. Closing the menu after changing the internal

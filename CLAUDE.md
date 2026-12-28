@@ -129,7 +129,7 @@ psx-beetle on Windows (since 2026-12-15): this port has its own patched Beetle c
 `psxrecomp/docs/beetle_*.patch` hooks, applied in the order of `psxrecomp/docs/beetle-linux.md` (wtrace, sio_trace,
 cdcmd_trace, rtrace_irq, guest_cycles, cdc_dma_peek, spu_event; any other order fails). `psxrecomp/beetle-psx` is a
 junction to it (`beetle-psx` is ignored by the framework's `.gitignore`). The old shared checkout
-`D:/workspace/beetle-psx` is empty; don't build into another port's copy. In a new checkout or worktree make the
+`../beetle-psx` is empty; don't build into another port's copy. In a new checkout or worktree make the
 junction with
 `New-Item -ItemType Junction -Path psxrecomp/beetle-psx -Target <repo>/analysis/oracle/beetle-psx-src`.
 
@@ -232,8 +232,8 @@ It does not cover compiled overlay code, the governor, Vulkan or scene functions
 - **This port tests the general skill.** Where `ps1-recomp` is wrong, missing or Syphon Filter-biased, write a
   `[skill:ps1]` line at the start of a `scratchpad.md` entry, for the next skills harvest.
 - **Learn from the Syphon Filter ports** for framework and feature work (60 fps Smooth Motion, widescreen, PGXP,
-  look settings, packaging): local clones `D:/workspace/_syphon-filter-1-recomp`,
-  `D:/workspace/_syphon-filter-2-recomp` and `D:/workspace/_syphon-filter-3-recomp/syphon-filter-3-recomp`. Port
+  look settings, packaging): local clones next to this one, `../_syphon-filter-1-recomp`,
+  `../_syphon-filter-2-recomp` and `../_syphon-filter-3-recomp/syphon-filter-3-recomp`. Port
   the approach, then find every hook site in this game from its own code.
 - Bump the `psxrecomp` submodule deliberately and record why in `scratchpad.md`. The submodule pointers are the only
   record of the framework commits; `scripts/package_source_kit.sh` refuses a submodule checked out elsewhere.

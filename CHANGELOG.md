@@ -13,6 +13,11 @@ launcher.
 
 ### Fixed
 
+- **Sound no longer cuts out when the PC falls slightly behind.** When drawing took a little too long (a high internal
+  resolution, a slower graphics card or a busy PC), the game ran 1 to 5% slow without dropping any in-between frame, and
+  the sound cut out every few seconds. It now skips an in-between frame as soon as it is one frame late, so the game
+  and its sound catch up. At full speed nothing is skipped.
+
 - **Smooth Motion: no more wedge in the ground or a barrier next to the camera.** Driving close to the roadside, an
   in-between frame could leave out one piece of road, grass or barrier at the edge of the picture and show a bit of the
   previous picture there, for one sixtieth of a second. The piece is now drawn, as in the game's own frames.

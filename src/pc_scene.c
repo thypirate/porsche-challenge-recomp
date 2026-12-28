@@ -3253,7 +3253,9 @@ static int provider(void* user, int x, int y, int w, int h, int repeated, int cr
     s_k++;
     s_hold_count = s_k;
     if (s_k >= s_hold) return provider_k(s_k, 3, 0);
-    if (gov_skip(s_k)) {
+    /* repeated 2: the guest is a whole vblank or more behind (presentation_gpu.h). Skip at once: the two-second rate in
+     * gov_skip starts at 5%, but a lasting shortfall over 0.5% already drains the sound buffer (180 ms) until it cuts. */
+    if ((repeated == 2 && s_gov_on) || gov_skip(s_k)) {
         s_gov.skipped[s_k < 3 ? s_k : 2]++;
         if (s_gov.drawn_k && s_gov.drawn_k == s_k - 1) { /* keep the previous in-between on screen */
             memcpy(crop, s_gov.crop, sizeof s_gov.crop);

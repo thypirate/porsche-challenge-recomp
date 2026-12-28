@@ -96,6 +96,7 @@ psxrecomp_add_game_runtime(psx-runtime
     # game code (CAR.EXE, MENU.BIN, GAME.BIN) the loader-only static pass cannot see.
     GAME_OVERLAY_STATIC_C "${CMAKE_CURRENT_SOURCE_DIR}/generated/overlays_static.c"
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_scene.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_detail.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_road.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_widescreen.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_controls.c"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/pc_game_menu.c"
 )
 
 # Stage the post-effect presets: game.toml's [video] post_shader names shaders/polish.pfx and the launcher's Display >
@@ -118,3 +119,8 @@ foreach(_PSX_RUNTIME_CONFIG game.toml game_options.toml)
             VERBATIM)
     endif()
 endforeach()
+
+# The in-game menu's drawing, kept in the shared code (port-common/menu, MIT; the font is Kanit, SIL OFL).
+# src/pc_game_menu.c hands it to recomp-ui, which keeps the rows, the input and the settings.
+include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/menu.cmake")
+psx_port_add_menu_look(psx-runtime porsche_challenge kanit_mediumitalic kanit_semibolditalic kanit_extrabolditalic)

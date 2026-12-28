@@ -11,6 +11,20 @@ launcher.
 
 ## [Unreleased]
 
+### Added
+
+- **New in-game menu.** F10, Ctrl+L, or Select + L3 on a controller now opens a full menu
+  in the game's own style: an outlined title, a night-blue band and pills joined by thin lines, drawn for this port in coarse pixels.
+  Five pages: Display (fullscreen, window size, scanlines, smoothing, dithering), Graphics (renderer, internal
+  resolution, PGXP, antialiasing, CRT filter), Audio (volume), Game (frame rate, picture shape and steady geometry)
+  and System (pause, restart, return to the launcher, quit). L1 and R1 change page, and the mouse works too. Changes are
+  saved and show in the launcher. Some settings restart the game when the menu closes, and the menu says so: save first.
+  The menu needs the OpenGL renderer; the others keep the small one.
+- **Save states screen in the same style.** F7 shows the slots as the menu's pills, each joined to the time it was
+  saved, with the selected slot's picture in the blue band. The keys and buttons are the same as before.
+- **Launcher in the same style.** The launcher, its settings and the first-start setup that builds the game from your
+  disc use the menu's band, light trails, colours and font. Everything is where it was.
+
 ### Fixed
 
 - **Smooth Motion works again at very high resolutions.** Above 16x the original resolution, for example 4K with 2x
@@ -32,7 +46,7 @@ launcher.
 
 ### Changed
 
-- **Framework updated to PSXRecomp 0d941758.** When the game writes the same display mode again (most games do it
+- **Framework updated to PSXRecomp 2e7536b1.** When the game writes the same display mode again (most games do it
   every frame), the renderer no longer stops to wait for the game. The setup program can build the game without a
   window (`--prepare`), for RecompLauncher. Test runs: injected debug input now hands Player 1 back as a neutral pad
   when it ends, so a held direction no longer carries into a savestate. Closing the menu after changing the internal

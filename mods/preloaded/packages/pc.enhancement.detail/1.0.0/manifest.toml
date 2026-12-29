@@ -3,7 +3,7 @@ id = "pc.enhancement.detail"
 version = "1.0.0"
 name = "View Distance and Car Detail"
 author = "porsche-challenge-recomp"
-description = "Lets the track draw further ahead in one-player races, and draws every car with its full model and its wheels and lights at any distance. Both are on by default (Far and Full); Original restores the game's own behaviour. PC_VIEW=<segments> and PC_CAR_DETAIL=1/0 override the choice for a test run."
+description = "Lets the track draw further ahead in one-player races, and draws every car with its full model and its wheels and lights at any distance. Both are on by default (Far and Full); Original restores the game's own behaviour."
 resolver = "declarative"
 save_compatibility = "shared"
 

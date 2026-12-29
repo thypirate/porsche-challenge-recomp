@@ -53,15 +53,12 @@ static int s_render_on = 1, s_field_on = 1, s_pair_on = 1; /* debug: mod_cmd pc_
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Source tags                                                                                                   */
 
-static uint32_t s_room, s_room_a3, s_actor_inst, s_obj_inst, s_obj_model;
-
 typedef struct { float x, y, z; } P3;
 /* A transformed source vertex: its tag and its exact homogeneous projection, read from the GTE right after the
  * RTPT that produced it. */
-typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp; uint16_t sz; uint8_t affine, world, sprite, derived, src; } SrcV; /* nz: projection near
- * plane; grp: the drawing call's instance (spin_fit: one rigid part), f: its focal lengths (gte_focal); affine:
- * a screen-space vertex (subdivision) the native frame textures affinely; sprite: an effect sprite's corner (SPR_* bits,
- * sprite_sort) */
+typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp; uint16_t sz; uint8_t affine, world, derived, src; } SrcV; /* nz: projection near
+ * plane; grp: the drawing call's instance (spin_fit: one rigid part), f: its focal lengths (gte_focal); affine
+ * (textured affinely by the native frame) and derived (a subdivision corner) stay 0: this game has no such vertices. */
 #define SCENE_TAG_CALL(v) ((void)0) /* two players: the tags carry the view themselves (s_view_key) */
 #define SCENE_FORGET_CALL(v) ((void)0)
 /* Sixteen neighbouring words (one or two packets) stay together: scattered one by one over the 4 MB table, every
@@ -79,22 +76,7 @@ static void bind_word(uint32_t addr, uint32_t word, const SrcV* v) { if (v->tok)
  * arithmetic (packed depth|y|x words), so the tag cannot ride on the word itself: it is kept here by the cache
  * entry's address, and bound to the packet word's address when the packet is complete. */
 /* SrcV.src: which renderer tagged the vertex (debug statistics, mod_cmd pc_scene pairs). */
-enum { SRC_NONE, SRC_WORLD, SRC_CHAR, SRC_OBJECT, SRC_SPRITE, SRC_SUBDIV };
-
-#define T0 8
-#define T1 9
-#define T2 10
-#define T3 11
-#define T4 12
-#define T5 13
-#define S3 19
-#define S4 20
-#define T9 25
-#define FP 30
-
-static SrcV s_face[4]; /* kept for the subdivision code below (unused in Porsche Challenge) */
-/* SF world-renderer statistics read by the debug command: no counterpart here. */
-static uint64_t s_halves_moved, s_halves_rebound;
+enum { SRC_NONE, SRC_WORLD };
 
 /* Porsche Challenge capture. Every 3D renderer stores the GTE's screen positions straight into its packet: swc2
  * SXY0..2 after an RTPT, and swc2 SXY2 after the RTPS of a quad's fourth corner. Each store is hooked; its own
@@ -313,143 +295,9 @@ static void car_depth_note(const struct CPUState* cpu, uint32_t a) {
 static void sxy_rtpt(struct CPUState* cpu, uint32_t a) { car_depth_note(cpu, a); if (on()) sxy_store(cpu, a, 0); }
 static void sxy_rtps(struct CPUState* cpu, uint32_t a) { car_depth_note(cpu, a); if (on()) sxy_store(cpu, a, 1); }
 
-/* Subdivided near polygons. The world renderer splits a large textured polygon near the camera into sub-quads in a
- * deferred pass (SF2: 0x8001F7C4 2x2, triangles 0x80020E44; called at 0x8001F770 / 0x8001F7A0 with a0 = the source
- * packet, sub-packets linked at 0x800202B4 / 0x80020360 / 0x8002040C / 0x800204C0 / 0x80021200 / 0x800212AC, then
- * each big sub-packet subdivided again at 0x8002055C / 0x80020580 / 0x80021310). The new corners (edge midpoints,
- * centres) are built from the corners' screen positions, so they carry no tag: in between they could only follow
- * the motion field, which smeared and shifted whole walls next to the camera. At each call the source packet's
- * corners are already tagged (world_quad / world_tri, or a parent's sub_link); at each sub-packet link every corner
- * is placed on the source by its texture coordinates (the game halves those with the positions) and tagged from
- * the source corners and its place, so the same corner of the next frame pairs with it. Its position stays the
- * game's screen position, at the source's mixed depth, and the piece is textured affinely as the native frame
- * does. A corner behind the camera (saturated) takes the homogeneous mix instead, as the near-clip mod attaches it,
- * and so does a new corner the near-clip mod placed at its projection (geometry correction on, a few pixels off
- * the game's corner: sf1_subdiv_corner_placed): the native frame draws it there, perspective-correct.
- *
- * How each new corner was built (its parents and weights) is staged per frame and kept in the frame's record: the
- * game re-subdivides every frame by size, so a polygon can gain or lose a level between two frames and a corner of
- * the newer one may have no older counterpart. It is then rebuilt in the older frame from its parents, as the game
- * would have built it there (render_pair, old_vertex). */
+/* How a subdivision corner was built, for scene_frame.h (deriv_find). Porsche Challenge does not subdivide polygons, so
+ * no frame ever holds one. */
 typedef struct { uint64_t tok, par[4]; float w[4]; uint8_t homog; } Deriv;
-static Deriv s_deriv[DERIV_CAP];
-static uint32_t s_nderiv;
-static struct { uint64_t calls, ctx, corners, tagged, unplaced; } s_subs;
-
-static uint16_t s_sub_source;
-
-
-
-/* The world renderer's deferred size test sees the packet before it is emptied for subdivision. Its
- * cache corners are original GTE vertices even when the packed words have since been clipped. SF2: after the quad-half
- * test the packet can be a triangle of corners 2, 1, 3; order[] maps each packet slot to its corner. */
-void pc_scene_sub_source(uint32_t packet, unsigned n, const uint8_t order[4]) {
-    if (!on() || n > 4) return;
-    SrcV v[4];
-    for (unsigned i = 0; i < n; i++) v[i] = s_face[order[i] & 3];
-    (void)sub_source(packet, psx_mod_read_word(packet + 4) >> 24, v, (int)n);
-}
-
-static int pc_subdiv_corner_placed(struct CPUState* cpu, uint32_t pc, int i) { (void)cpu; (void)pc; (void)i; return 0; }
-static void sub_call(struct CPUState* cpu, uint32_t a) { /* jal 0x8001F7C4 / 0x80020E44, a0 = source packet */
-    s_sub.ok = 0;
-    s_sub_source = 0;
-    if (!on()) return;
-    s_subs.calls++;
-    const uint32_t a0 = cpu->gpr[4];
-    SubCtx c;
-    memset(&c, 0, sizeof c);
-    const uint32_t cmd = psx_mod_read_word(a0 + 4) >> 24;
-    c.quad = (cmd & 8) != 0;
-    const int n = c.quad ? 4 : 3;
-    int complete = 1;
-    for (int k = 0; k < n; k++) {
-        if (!bound(a0 + k_xy[k], psx_mod_read_word(a0 + k_xy[k]), &c.v[k])) complete = 0;
-        const uint16_t t = psx_mod_read_half(a0 + k_uv[k]);
-        c.u[k] = (float)(t & 0xFF);
-        c.v_[k] = (float)(t >> 8);
-    }
-    const SubPacket* parent = sub_packet(a0, 0);
-    if (parent) s_sub_source = parent->source;
-    else if (a == 0x800D5AFCu || a == 0x800D5B2Cu) s_sub_source = sub_source(a0, cmd, c.v, n);
-    else s_sub_source = UINT16_MAX;
-    if (!complete) return;
-    c.ok = 1;
-    s_sub = c;
-    s_subs.ctx++;
-}
-static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad s3 complete */
-    if (!on()) return;
-    const uint32_t s3 = cpu->gpr[19];
-    const SubPacket* parent = sub_packet(cpu->gpr[4], 0);
-    const uint16_t source = parent ? parent->source : s_sub_source;
-    SubPacket* child = sub_packet(s3, 1);
-    if (child) child->source = source ? source : UINT16_MAX;
-    if (!s_sub.ok) return;
-    /* The game builds a midpoint as A + ((B - A) >> 1) with a rounding nudge, so two sibling sub-quads put a point
-     * they share up to 2 px apart: a new corner's tag includes its sub-quad (the places of its four corners). */
-    float wa[4][4];
-    int placed[4];
-    uint64_t sib = 0x51;
-    for (int i = 0; i < 4; i++) {
-        const uint16_t tuv = psx_mod_read_half(s3 + k_uv[i]);
-        placed[i] = sub_weights((float)(tuv & 0xFF), (float)(tuv >> 8), wa[i]);
-        for (int j = 0; j < 4; j++) sib = mix(sib, placed[i] ? (uint64_t)lroundf(wa[i][j] * 256.0f) : 0x1FF);
-    }
-    for (int i = 0; i < 4; i++) {
-        s_subs.corners++;
-        const uint32_t addr = s3 + k_xy[i], word = psx_mod_read_word(addr);
-        const float* w = wa[i];
-        if (!placed[i]) { s_subs.unplaced++; continue; }
-        SrcV d;
-        memset(&d, 0, sizeof d);
-        /* sf1_near_clip.c may draw the corner at its projection (the homogeneous mix below), not at the game's
-         * screen midpoint: then the in-betweens put it there too. */
-        int corner = -1, near = sat_word(word) || pc_subdiv_corner_placed(cpu, a, i), world = 1;
-        uint64_t tok = 0x5B;
-        float z = 0, hx = 0, hy = 0;
-        for (int j = 0; j < 4; j++) {
-            if (w[j] <= 0) continue;
-            const SrcV* v = &s_sub.v[j];
-            if (w[j] >= 0.999f) corner = j;
-            if (!v->world) world = 0;
-            if (v->p.z < v->nz) near = 1;
-            if (v->nz > d.nz) d.nz = v->nz;
-            tok = mix(mix(tok, v->tok), (uint64_t)lroundf(w[j] * 256.0f)); /* in corner order: one path per tag (two
-                                * polygons round a shared point differently) */
-            z += w[j] * v->p.z;
-            hx += w[j] * v->p.x;
-            hy += w[j] * v->p.y;
-        }
-        if (corner < 0) tok = mix(tok, sib);
-        if (corner < 0 && s_nderiv < DERIV_CAP) {
-            Deriv* dv = &s_deriv[s_nderiv++];
-            dv->tok = tok;
-            dv->homog = (uint8_t)near;
-            for (int j = 0; j < 4; j++) {
-                dv->par[j] = w[j] > 0 ? s_sub.v[j].tok : 0;
-                dv->w[j] = w[j] > 0 ? w[j] : 0;
-            }
-        }
-        d.world = (uint8_t)world;
-        d.src = SRC_SUBDIV;
-        d.grp = s_sub.v[0].grp;
-        d.f[0] = s_sub.v[0].f[0];
-        d.f[1] = s_sub.v[0].f[1];
-        if (corner >= 0) d = s_sub.v[corner]; /* a source corner: the same vertex as its neighbours' */
-        else if (near) { d.tok = tok; d.p.x = hx; d.p.y = hy; d.p.z = z; d.derived = 1; }
-        else {
-            d.tok = tok;
-            d.p.z = z;
-            d.p.x = (float)((int32_t)(word << 21) >> 21) * z;
-            d.p.y = (float)((int32_t)(word << 5) >> 21) * z;
-            d.affine = 1;
-            d.derived = 1;
-        }
-        bind(addr, &d);
-        s_subs.tagged++;
-    }
-}
 
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Frame records: every primitive of one frame, as triangles                                                     */
@@ -464,7 +312,7 @@ typedef struct {
     uint8_t textured;
     uint8_t list, kind;        /* the frame's list it came from (submission order); 1 polygon 2 rect 3 line 4 fill */
     uint16_t pkt;              /* packet index within its list */
-    uint16_t sub_source;       /* original packet of this subdivision, or UINT16_MAX if unknown */
+    uint16_t sub_source;       /* scene_frame.h: the original packet of a subdivision; always 0 here */
     uint8_t skip;              /* debug: kept for the probe only (the GPU rejects it) */
     uint8_t zero;              /* the game collapsed its corners (no area at ux/uy, before the weld): no pixel */
     uint8_t depth;             /* PSX_PRESENTATION_DEPTH or PSX_PRESENTATION_SCENE_DEPTH */
@@ -472,7 +320,7 @@ typedef struct {
     float near_z;              /* the vertices' projection near plane (0: none): nearer vertices are clipped */
     uint8_t projected;         /* textured, and the GPU draws such packets from their projection when a corner is nearer
                                 * than near_z: cut_z */
-    uint8_t affine;            /* has a screen-space subdivision vertex: textured affinely, as the native frame */
+    uint8_t affine;            /* has a screen-space vertex (SrcV.affine): textured affinely, as the native frame */
     uint8_t world;             /* bit k: vertex k is static level geometry */
     uint8_t gpu_persp;         /* textured: the GPU textures it perspective-correct (every corner word carries its
                                 * projection's depth, pgxp_peek_precise_word), else affinely */
@@ -497,8 +345,7 @@ typedef struct {
     int16_t rx, ry, ru, rv;    /* rectangles: top-left position and texel, for continuous u/v */
     uint32_t addr;             /* debug: the address of the packet's command word (polygons) */
     uint8_t hud;               /* Porsche: a HUD packet (PC_HUD_LO..HI): drawn as the newer frame has it */
-    uint8_t sprite;            /* bit k: corner k is an effect sprite's (sprite_sort): its colour is interpolated too */
-    uint8_t sprite_life;       /* SPR_FIRST / SPR_LAST: the first / last game frame of the sprite's particle's life */
+    uint8_t sprite, sprite_life; /* scene_pair.h (sprite_die_build): effect sprites; always 0 here */
     uint32_t grp;              /* the drawing call's instance of its tagged corners (SrcV.grp; 0: none) */
     float f[2];                /* and its projection's focal lengths (gte_focal) */
 } Tri;
@@ -512,17 +359,14 @@ typedef struct {
     uint64_t texture;          /* VRAM snapshot version, set on the render thread */
     uint32_t tok_verts, proj_verts, ambiguous, staged;
     uint8_t views; /* bit v: holds triangles of view v */
-    uint32_t ndv;              /* entries of dv in use */
     uint32_t n_check, n_set, n_semi, n_flat, n_breaks; /* material mix, and how often batching would break */
-    uint16_t nsub_sources;
-    SubSource sub_sources[SUB_SOURCE_CAP];
     Tri tris[MAX_TRIS];
     uint64_t key[MAP_SIZE];
     P3 val[MAP_SIZE];
     uint8_t amb[MAP_SIZE];
     float gx[MAP_SIZE], gy[MAP_SIZE]; /* drawn position of the token (NAN: transformed, not drawn) */
     int16_t odx[MAP_SIZE], ody[MAP_SIZE]; /* the draw offset it was drawn with (MAP_NO_OFFSET: not drawn) */
-    Deriv dv[DERIV_CAP * 2];   /* the frame's subdivision corners by token (open addressing; tok 0 = free) */
+    Deriv dv[DERIV_CAP * 2];   /* scene_frame.h: subdivision corners by token (tok 0 = free); always empty here */
 } Rec;
 #define SCENE_NOTE_OVERWRITTEN() ((void)0)
 static uint32_t upload(const uint32_t* w, uint32_t left); /* below */
@@ -645,10 +489,6 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
                 t->f[0] = b.f[0];
                 t->f[1] = b.f[1];
             }
-            if (b.sprite) {
-                t->sprite |= (uint8_t)(1u << k);
-                t->sprite_life |= (uint8_t)(b.sprite & (SPR_FIRST | SPR_LAST));
-            }
             native_position(t, k, addr, word, &t->p[k]);
             t->tok[k] = b.tok;
             t->src[k] = b.src;
@@ -672,7 +512,6 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
     const uint32_t cmd = w[0] >> 24;
     const int nv = (cmd & 8) ? 4 : 3, tex = (cmd >> 2) & 1, gour = (cmd >> 4) & 1;
     uint32_t col[4], xy[4], xya[4], uv[4] = {0, 0, 0, 0};
-    const SubPacket* sub = a[0] ? sub_packet(a[0] - 4, 0) : NULL;
     int i = 1;
     col[0] = w[0];
     for (int v = 0; v < nv; v++) {
@@ -768,7 +607,6 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
         Tri* t = new_tri();
         if (!t) return;
         t->addr = a[0];
-        t->sub_source = sub ? sub->source : 0;
         t->band = (uint8_t)band;
         t->gpu_clip = gpu_clip;
         t->projected = (uint8_t)projective;
@@ -907,82 +745,6 @@ static uint32_t upload(const uint32_t* w, uint32_t left) {
     return 3 + words;
 }
 
-/* Effect sprites: fire, smoke and the other particle effects. SF2 has SF3's code (SF2 addresses here; the
- * observations below are SF3's): the effect draw loop hands each particle's sprite to libgs GsSortSprite (0x800F4360,
- * a0 = the GsSPRITE = s0 = [node+0]; its only caller is 0x80013274). A rotated or scaled sprite becomes a textured
- * quad whose four corners RotTransPers4 projects, written to the packet at [0x8013E6DC] (+8, +0x10, +0x18, +0x20; the
- * command word at +4; the caller stores the pointer at 0x80013264). Nothing of the
- * world, character or object renderers sees them, so their corners were untagged: in between, a flame stayed at the
- * newer frame's state and only moved with the screen's motion field. The barrel fire (Kazakhstan, user savestate
- * analysis/flames slot 10) is six such sprites (texture page 0BC, palette 768,511, additive): each rises, grows and
- * fades in and out over twelve game frames, then is reborn at the bottom with a new rotation; the texture and its
- * palette never change in VRAM. All of that motion is the sprites' corners and colours, so it is interpolated.
- *
- * Identity: the GsSPRITE's address (an override that declines, so GsSortSprite itself runs unchanged) and its life. The
- * particle holding it (sprite at particle+0x30) counts its life down at particle+0x26 by one per game frame
- * (SF2 0x80074614, sprite at s2+0x30 as SF3); at zero the particle is reborn elsewhere (life reloaded at 0x80076B30 / 0x80076BCC, new position and
- * rotation) or freed. A sprite pairs with the older frame's only when it was drawn there and its life went down by
- * exactly one since: a reborn particle starts a new identity (no pair; it fades in, and its last life fades out:
- * sprite_die_build), and so does a sprite whose counter does not behave like that (drawn as the newer frame has it). Paired, a sprite's quad moves corner by corner (its projections,
- * depth H for every corner) and its colour fades with it (render_pair). The rectangle path (unrotated, unscaled
- * sprites: GP0 0x64) has no corners to tag; it pairs like other screen pieces. */
-#define SPR_CAP 1024u
-#define SPR_PEND 512u
-#define SPR_PACKET_PTR 0x8012C8A0u /* the game's primitive work pointer: GsSortSprite's packet (SF1: stored at 0x800C86CC,
-                                    * read by GsSortSprite at 0x800E831C) */
-typedef struct { uint32_t addr, gen; uint64_t seen; uint16_t life; } SprEnt;
-static SprEnt s_spr[SPR_CAP];
-static struct { uint32_t pkt; uint64_t tok; uint8_t life; } s_spr_pend[SPR_PEND];
-static uint32_t s_nspr_pend;
-/* Off (s_sprite_on 0), as in SF1. GsSortSprite (0x800E82B4) and its packet pointer (0x8012C8A0) are SF1's,
- * but SF1's particle layout (GsSPRITE at particle+0x30, life halfword at particle+0x26, SF2 0x80074614) was not found
- * in the SF1 EXE or overlays, and on SUBWAY every sorted sprite was a new identity (sorts 510, born 510) and none of
- * its 204 quads had projections (no_proj 816): nothing pairs. Effect sprites pair like other screen pieces. */
-static int s_sprite_on = 0;
-static int sprite_sort(struct CPUState* cpu) { /* GsSortSprite entry (override that always declines) */
-    if (!on() || !s_rec || !s_sprite_on) return 0;
-    const uint32_t spr = cpu->gpr[4];
-    if ((spr & 0x1FFFFFFFu) < 0x10u || (spr & 0x1FFFFFFFu) >= 0x200000u) return 0;
-    SprEnt* e = NULL;
-    for (uint32_t n = 0, h = hash_addr(spr, SPR_CAP); n < SPR_CAP; n++, h = (h + 1) & (SPR_CAP - 1))
-        if (!s_spr[h].addr || s_spr[h].addr == spr) { e = &s_spr[h]; break; }
-    if (!e || s_nspr_pend >= SPR_PEND) return 0;
-    const uint16_t life = psx_mod_read_half(spr - 0x30u + 0x26u);
-    uint8_t phase = life == 1 ? SPR_LAST : 0; /* 0x80076B0C: life 1 now, it ends at the next update */
-    if (e->addr != spr || e->seen + 1 != s_seq || (uint16_t)(life + 1) != e->life) {
-        if (e->addr == spr && e->seen + 1 == s_seq && e->life == 1) phase |= SPR_FIRST; /* reborn */
-        e->gen++;
-    }
-    e->addr = spr;
-    e->seen = s_seq;
-    e->life = life;
-    s_spr_pend[s_nspr_pend].life = phase;
-    s_spr_pend[s_nspr_pend].pkt = psx_mod_read_word(SPR_PACKET_PTR);
-    s_spr_pend[s_nspr_pend++].tok = mix(mix(0x5350u, spr), e->gen);
-    return 0;
-}
-/* The frame's sprite quads, complete once its lists go to the GPU (ot_dma): tag their corners. */
-static void sprite_bind(void) {
-    for (uint32_t i = 0; i < s_nspr_pend; i++) {
-        const uint32_t pkt = s_spr_pend[i].pkt;
-        if (((psx_mod_read_word(pkt + 4) >> 24) & 0xFCu) != 0x2Cu) continue; /* a GP0 0x64 rectangle */
-        for (uint32_t k = 0; k < 4; k++) {
-            const uint32_t addr = pkt + 8 + 8 * k, word = psx_mod_read_word(addr);
-            PGXPProjection p;
-            if (!pgxp_load_projection(addr, word, &p) || fabsf(p.z) <= 0.01f) continue;
-            SrcV v;
-            memset(&v, 0, sizeof v);
-            v.tok = mix(s_spr_pend[i].tok, k) | 1u;
-            v.p.x = p.x; v.p.y = p.y; v.p.z = p.z;
-            v.nz = p.near_z;
-            v.sprite = (uint8_t)(SPR_CORNER | s_spr_pend[i].life);
-            v.src = SRC_SPRITE;
-            bind(addr, &v);
-        }
-    }
-    s_nspr_pend = 0;
-}
-
 static struct { uint64_t lists, packets, unsupported_cmds; } s_walk;
 
 /* SF1: the HUD (armor bar, radar, clock, weapon and ammo) and full-screen layers such as PARK's fog are handed to
@@ -1082,7 +844,6 @@ static void ot_dma(struct CPUState* cpu, uint32_t a) {
     if (!on() || !s_rec) return;
     if (!s_fill) s_fill = rec_begin();
     s_walk.lists++;
-    sprite_bind();
     const uint32_t n0 = s_fill->ntris;
     const uint32_t ram = memory_get_ram_bytes(); /* 2 MB retail, 8 MB with the 8 MB RAM package */
     uint32_t p = cpu->gpr[5] & (ram - 4u); /* Porsche: libgpu's queue call, a1 = the list head */
@@ -1184,13 +945,6 @@ static void seal(Rec* r) {
         if (i && (m->semi >= 0 || !(m->flags & PSX_PRESENTATION_TEXTURED) ||
                   memcmp(m->clip, r->tris[i - 1].m.clip, sizeof m->clip))) r->n_breaks++;
     }
-    if (r->ndv) memset(r->dv, 0, sizeof r->dv); /* 1 MB: only after a frame that used it */
-    r->ndv = s_nderiv;
-    for (uint32_t i = 0; i < s_nderiv; i++) {
-        uint32_t h = (uint32_t)(s_deriv[i].tok ^ (s_deriv[i].tok >> 32)) & (DERIV_CAP * 2 - 1);
-        while (r->dv[h].tok && r->dv[h].tok != s_deriv[i].tok) h = (h + 1) & (DERIV_CAP * 2 - 1);
-        r->dv[h] = s_deriv[i];
-    }
     memset(r->key, 0, sizeof r->key);
     for (uint32_t i = 0; i < r->ntris; i++) {
         const Tri* t = &r->tris[i];
@@ -1222,12 +976,6 @@ static void seal(Rec* r) {
     /* Then the vertices transformed but not drawn (amb 2: staged; a drawn vertex keeps its GPU position). */
     r->staged = 0;
     for (uint32_t i = 0; i < s_nstage; i++) stage_put(r, s_stage[i].tok, &s_stage[i].p);
-    /* And night vision's trail layers: the character vertices of the frames they were built in (trail_stage). */
-    for (uint32_t age = 1; age < BIND_AGES; age++) {
-        const Trail* t = &s_trail[(s_gen - age) % BIND_AGES];
-        if (t->gen != s_gen - age) continue;
-        for (uint32_t i = 0; i < t->n; i++) stage_put(r, aged_tok(t->v[i].tok, age), &t->v[i].p);
-    }
 }
 
 static struct { uint64_t frames, sealed, snap_refused; } s_cap;
@@ -1239,8 +987,7 @@ static void frame_end(struct CPUState* cpu, uint32_t a) {
     (void)cpu;
     (void)a;
     if (!on() || !s_rec || !s_fill) {
-        s_nstage = s_nderiv = s_nsub_sources = s_sub_source = 0;
-        if (++s_sub_gen == 0) s_sub_gen = 1;
+        s_nstage = 0;
         return;
     }
     Rec* r = s_fill;
@@ -1253,14 +1000,9 @@ static void frame_end(struct CPUState* cpu, uint32_t a) {
     s_list_cur = 0;
     s_pkt_cur = 0;
     s_cap.frames++;
-    r->nsub_sources = s_nsub_sources;
-    memcpy(r->sub_sources, s_sub_sources, (size_t)s_nsub_sources * sizeof *s_sub_sources);
     seal(r);
     post_prefill(r); /* SF1: the previous frame's HUD until this frame's arrives (post_list) */
-    s_nstage = s_nderiv = 0;
-    s_nsub_sources = s_sub_source = 0;
-    if (++s_sub_gen == 0) s_sub_gen = 1;
-    s_nspr_pend = 0;
+    s_nstage = 0;
     r->texture = 0;
     atomic_store(&r->seq, s_seq);
     s_post = r; /* SF1: the HUD lists sent right after this seal belong to it (post_list) */
@@ -1275,11 +1017,10 @@ static void frame_end(struct CPUState* cpu, uint32_t a) {
 
 static int provider_draw(int x, int y, int w, int h, int crop[4]);
 /* Pairing statistics (mod_cmd pc_scene pairs / ps1 on / ps0 off): per in-between, every vertex of the newer frame's
- * projected triangles by the renderer that tagged it (world, character, object, sprite, subdivision piece, projected
- * but untagged), counted "paired" when its tag is in the older frame's map and not ambiguous; and every screen-space
+ * projected triangles (world: tagged; or projected but untagged), counted "paired" when its tag is in the older frame's map and not ambiguous; and every screen-space
  * triangle (no projection) of the scene list and of the other lists (the HUD), counted "paired" when it finds a
  * same-looking triangle of the older frame (pair_old). */
-enum { PC_WORLD, PC_CHAR, PC_OBJECT, PC_SPRITE, PC_SUBDIV, PC_UNTAGGED, PC_SCENE2D, PC_HUD, PC_N };
+enum { PC_WORLD, PC_UNTAGGED, PC_SCENE2D, PC_HUD, PC_N };
 static struct { uint64_t total[PC_N], paired[PC_N], ambiguous[PC_N]; } s_ps;
 static int s_ps_on;
 static PsxPresentationTriangle* s_out_tri;
@@ -2057,7 +1798,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
         const int scr = t->proj != 7;
         if (t->skip && !t->sat) continue; /* the GPU rejected it */
         /* A spinning part's triangle the newer frame does not draw: the game subdivides a rotor blade by the camera
-         * differently every frame (sub_link), so the older frame's pieces of it are not the newer one's. The newer
+         * differently every frame, so the older frame's pieces of it are not the newer one's. The newer
          * frame draws the whole part, turned back in between (lerp_p); the older pieces moved along beside it were
          * a second blade (a ghost wedge beside the turned one). */
         if (s_spin_under && spin_of(t)) {
@@ -2436,73 +2177,6 @@ static int gone_turned(const Rec* old, const Rec* nw, const Tri* t, const PsxPre
 }
 
 
-/* An effect sprite's colour in between (sprite_sort): the game fades each flame or smoke sprite in and out over its
- * life, a step per game frame; held at the newer frame's colour, the additive fire pulsed in brightness at 20 Hz while
- * its shape moved at 60. The same sprite of the older frame gives each corner's older colour. */
-static void sprite_color(const Rec* old, const Tri* t, double alpha, PsxPresentationTriangle* o) {
-    const Tri* ot = otri_find(old, t);
-    if (!ot) return;
-    for (int k = 0; k < 3; k++) {
-        int j = 0;
-        while (j < 3 && ot->tok[j] != t->tok[k]) j++;
-        if (j == 3) return;
-    }
-    for (int k = 0; k < 3; k++) {
-        int j = 0;
-        while (ot->tok[j] != t->tok[k]) j++;
-        float c0[3];
-        vertex_color(ot, j, c0);
-        float* c = o->vertices[k].color;
-        for (int i = 0; i < 3; i++) c[i] = (float)(c0[i] + (c[i] - c0[i]) * alpha);
-    }
-}
-static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, double alpha, int ox, int y, int cx0,
-                                int cx1, int h, int wide_w, uint32_t n) {
-    const Tri* t = &old->tris[s_sdie[j].old];
-    for (int k = 0; k < 3; k++)
-        if (t->p[k].z < 1.0f) return n;
-    PsxPresentationMaterial m = t->m;
-    int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
-    if (wide_w > 0)
-        wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
-    if (c0 < cx0) c0 = cx0;
-    if (c1 < y) c1 = y;
-    if (c2 > cx1) c2 = cx1;
-    if (c3 > y + h - 1) c3 = y + h - 1;
-    if (c2 < c0 || c3 < c1) return n;
-    m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
-    const int persp = s_persp && (!t->affine || s_aff_persp) && (t->textured != 1 || t->sat || t->gpu_persp);
-    float uv[3][2];
-    if (t->textured) {
-        m.texture_version = nw->texture; /* the sprites' texture and palette stay put in VRAM */
-        tri_limits(t, persp, &m, uv);
-        m.filter = tri_filter(t);
-    } else {
-        for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
-    }
-    PsxPresentationTriangle* o = &s_out_tri[n];
-    memset(o, 0, sizeof *o);
-    o->identity = (4ull << 32) | s_sdie[j].old;
-    o->resource = n;
-    o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
-    for (int k = 0; k < 3; k++) {
-        PsxPresentationDrawVertex* v = &o->vertices[k];
-        v->x = t->p[k].x / t->p[k].z + t->dx + ox;
-        v->y = t->p[k].y / t->p[k].z + t->dy + y;
-        v->reciprocal_z = 1.0 / t->p[k].z;
-        v->depth = t->p[k].z;
-        v->uv[0] = uv[k][0];
-        v->uv[1] = uv[k][1];
-        vertex_color(t, k, v->color);
-        for (int c = 0; c < 3; c++) v->color[c] *= (float)(1.0 - alpha);
-        v->color[3] = 1.0f;
-    }
-    s_out_fix[n] = 0;
-    s_out_mat[n] = m;
-    return n + 1;
-}
-
-
 /* An older frame's screen fade the newer frame lacks, held in between. On a light frame libgpu's queue drains before
  * the frame end, so the screen fade (0x800CAC88) is walked into the frame; a heavy frame sends it after the seal
  * (post_list), and when that is after the first in-between already closed the record, the record has no fade. The
@@ -2622,8 +2296,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     s_gone_at = 0;
     gone_build(old, nw);
     s_late_at = 0;
-    if (s_sprite_on) sprite_die_build(old, nw);
-    else s_nsdie = s_sdie_at = 0;
     s_field.x0 = (float)cx0;
     s_field.y0 = (float)y;
     s_field.cw = (float)(cx1 - cx0 + 1) / FIELD_X;
@@ -2632,7 +2304,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     const int depth_on = gl_renderer_get_pgxp_depth() || psx_mod_selective_depth_enabled();
     const int fades = fades_on();
     uint32_t clear_at = UINT32_MAX; /* a fill was seen: the next drawn triangle clears the depth first */
-    uint8_t rebuilt_sub[SUB_SOURCE_CAP] = {0};
     uint32_t fallback_packet = UINT32_MAX;
     const int ry0 = s_slide.on ? s_slide.top : y, ry1 = y + h - 1; /* the region's drawable rows */
     const int y_base = y;
@@ -2652,19 +2323,12 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         }
         while (s_gone_at < s_ngone && s_gone[s_gone_at].anchor <= i && n + 1 < MAX_TRIS) /* older-only, before it */
             n = gone_emit(old, nw, s_gone_at++, frame_alpha, ox, y, cx0, cx1, h, wide_w, n);
-        while (s_sdie_at < s_nsdie && s_sdie[s_sdie_at].anchor <= i && n + 1 < MAX_TRIS) /* ending sprites */
-            n = sprite_die_emit(old, nw, s_sdie_at++, frame_alpha, ox, y, cx0, cx1, h, wide_w, n);
         while (under_done && s_late_at < s_nlate && s_late[s_late_at].anchor <= i && n + 2 < MAX_TRIS)
             n = underlay(old, nw, frame_alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
         if (t->ax != nw->ax || t->ay != nw->ay) { probe_raw(t, "QQA", ox, y); continue; }
-        const SubSource* source = t->sub_source && t->sub_source <= nw->nsub_sources
-                                      ? &nw->sub_sources[t->sub_source - 1]
-                                      : NULL;
-        const Spin* spin = spin_group(source && source->grp ? source->grp : t->grp);
+        const Spin* spin = spin_group(t->grp);
         const int rebuild = spin && spin->near;
-        const int original = rebuild && spin_has_original(nw, t, source);
-        /* Missing source geometry keeps the existing hold. A zero-area game packet can still carry a source
-         * polygon that turns back into view, so test the source before applying the endpoint's cull. */
+        const int original = rebuild && spin_has_original(nw, t, NULL); /* without it: the hold below */
         const double alpha = rebuild || spin_near(t) ? 1.0 : frame_alpha;
         /* A packet whose corners the game collapsed onto a line or a point (a hidden polygon) covers nothing on
          * the GPU, so it draws nothing in between either (its projection would still span an area). */
@@ -2688,9 +2352,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         if (c2 < c0 || c3 < c1) { probe_raw(t, "QQC", ox, y); continue; }
         m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
         if (original && n + 14 <= MAX_TRIS) {
-            if (source && rebuilt_sub[t->sub_source - 1]) continue;
-            if (source) rebuilt_sub[t->sub_source - 1] = 1;
-            n = spin_emit_source(spin, t, source, m, nw->texture, frame_alpha, ox, y, i, n);
+            n = spin_emit_source(spin, t, NULL, m, nw->texture, frame_alpha, ox, y, i, n);
             s_spins.rebuilt++;
             s_spins.turn[frame_alpha >= 0.5] = spin->th * frame_alpha * 57.29578;
             continue;
@@ -2989,12 +2651,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 v->color[3] = 1.0f;
             }
         }
-        if (t->sprite == 7 && !screen_used) {
-            if (has_old(how[0]) && has_old(how[1]) && has_old(how[2])) sprite_color(old, t, alpha, o);
-            else if (t->sprite_life & SPR_FIRST) /* reborn: fades in from nothing (sprite_die_build) */
-                for (int k = 0; k < 3; k++)
-                    for (int c = 0; c < 3; c++) o->vertices[k].color[c] *= (float)alpha;
-        }
         if (!screen_used && gone_turned(old, nw, t, o, how)) continue; /* faces away in between */
         int paired = 0;
         const Tri* shadow = s_pair_on && !band && !t->hud ? pc_shadow_pair(old, nw, i) : NULL;
@@ -3092,8 +2748,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     }
     if (clear_at != UINT32_MAX && n > clear_at) s_out_tri[clear_at].flags |= PSX_PRESENTATION_DEPTH_CLEAR;
     if (!under_done) n = underlay(old, nw, frame_alpha, ox, y, cx0, cx1, h, wide_w, n, -1);
-    while (s_sdie_at < s_nsdie && n + 1 < MAX_TRIS)
-        n = sprite_die_emit(old, nw, s_sdie_at++, frame_alpha, ox, y, cx0, cx1, h, wide_w, n);
     while (s_late_at < s_nlate && n + 2 < MAX_TRIS) /* after the newer frame's last triangle */
         n = underlay(old, nw, frame_alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
     n = fade_hold(old, nw, ox, y, cx0, cx1, w, h, wide_w, wide_off, n);
@@ -3170,11 +2824,7 @@ static void pair_stats(const Rec* old, const Rec* nw) {
         if (t->proj) {
             for (int k = 0; k < 3; k++) {
                 if (!(t->proj >> k & 1)) continue;
-                int c = PC_UNTAGGED;
-                if (t->tok[k]) {
-                    static const int map[6] = {PC_UNTAGGED, PC_WORLD, PC_CHAR, PC_OBJECT, PC_SPRITE, PC_SUBDIV};
-                    c = map[t->src[k] < 6 ? t->src[k] : 0];
-                }
+                const int c = t->tok[k] && t->src[k] == SRC_WORLD ? PC_WORLD : PC_UNTAGGED;
                 s_ps.total[c]++;
                 if (!t->tok[k]) continue;
                 const uint32_t h = map_find(old, t->tok[k]);
@@ -3538,11 +3188,10 @@ static int command(const char* args, char* reply, int cap) {
         memset(&s_tag, 0, sizeof s_tag);
         memset(&s_fade, 0, sizeof s_fade);
         memset(&s_tm, 0, sizeof s_tm);
-        s_halves_rebound = 0;
     }
     if (!strcmp(args, "ps0") || !strcmp(args, "ps1")) s_ps_on = args[2] == '1';
     if (!strcmp(args, "pairs")) {
-        static const char* name[PC_N] = {"world", "char", "object", "sprite", "subdiv", "untagged", "scene2d", "hud"};
+        static const char* name[PC_N] = {"world", "untagged", "scene2d", "hud"};
         int o = snprintf(reply, (size_t)cap, "{\"on\":%d", s_ps_on);
         for (int c = 0; c < PC_N; c++)
             o += snprintf(reply + o, (size_t)(cap - o), ",\"%s\":[%llu,%llu,%llu]", name[c], (unsigned long long)s_ps.total[c],
@@ -3561,9 +3210,8 @@ static int command(const char* args, char* reply, int cap) {
         for (int i = 0; i < 5; i++)
             o += snprintf(reply + o, (size_t)(cap - o), "%s[%llu,%llu,%llu,%llu]", i ? "," : "", (unsigned long long)s_tm.k[i][0],
                           (unsigned long long)s_tm.k[i][1], (unsigned long long)s_tm.k[i][2], (unsigned long long)s_tm.k[i][3]);
-        return o + snprintf(reply + o, (size_t)(cap - o), "],\"miss\":%llu,\"hold_now\":%d,\"halves_rebound\":%llu,\"halves_moved\":%llu}",
-                            (unsigned long long)s_tm.miss, s_hold, (unsigned long long)s_halves_rebound,
-                            (unsigned long long)s_halves_moved);
+        return o + snprintf(reply + o, (size_t)(cap - o), "],\"miss\":%llu,\"hold_now\":%d}",
+                            (unsigned long long)s_tm.miss, s_hold);
     }
     if (!strncmp(args, "untagged", 8)) { /* list L's triangles that are not fully tagged */
         const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
@@ -3758,7 +3406,6 @@ static int command(const char* args, char* reply, int cap) {
         "\"proj_verts\":%u,\"tok_verts\":%u,\"ambiguous\":%u,\"staged\":%u,\"texture\":%llu,"
         "\"check\":%u,\"set\":%u,\"semi\":%u,\"flat\":%u,\"breaks\":%u},"
         "\"native\":{\"verts\":%llu,\"moved\":%llu,\"far\":%llu,\"welded\":%llu},\"clip\":{\"tris\":%llu,\"out\":%llu,\"screen_near\":%llu},\"derived\":{\"tried\":%llu,\"rebuilt\":%llu},\"reproject\":{\"fits\":%llu,\"ok\":%llu,\"n\":%u,\"median\":%.3f},"
-        "\"sub\":{\"calls\":%llu,\"ctx\":%llu,\"corners\":%llu,\"tagged\":%llu,\"unplaced\":%llu},"
         "\"provider\":{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"wide\":%llu,\"near\":%llu,\"fixed\":%llu,\"kept\":%llu,\"paired\":%llu,\"pair_moved\":%llu,\"no_pair\":%llu,\"screen2d\":%llu,\"wrong_area\":%llu,\"area_slide\":%llu,"
         "\"unsupported\":%llu,\"cut\":%llu,\"render_failed\":%llu,\"hold\":%d,\"verts\":%llu,\"lerped\":%llu,"
         "\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu}}",
@@ -3775,8 +3422,7 @@ static int command(const char* args, char* reply, int cap) {
         (unsigned long long)(r ? r->texture : 0), r ? r->n_check : 0, r ? r->n_set : 0, r ? r->n_semi : 0,
         r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_nat.verts, (unsigned long long)s_nat.moved,
         (unsigned long long)s_nat.far, (unsigned long long)s_nat.welded, (unsigned long long)s_clip.tris,
-        (unsigned long long)s_clip.out, (unsigned long long)s_scr_near, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_repv[0].n, (double)s_repv[0].median, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
-        (unsigned long long)s_subs.corners, (unsigned long long)s_subs.tagged, (unsigned long long)s_subs.unplaced,
+        (unsigned long long)s_clip.out, (unsigned long long)s_scr_near, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_repv[0].n, (double)s_repv[0].median,
         (unsigned long long)s_pv.calls,
         (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept, (unsigned long long)s_pv.paired, (unsigned long long)s_pv.pair_moved,
         (unsigned long long)s_pv.no_pair, (unsigned long long)s_pv.screen2d,

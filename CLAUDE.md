@@ -120,39 +120,11 @@ code in `src/` that registers hooks at game addresses.
 ## Testing against the original
 
 `psx-beetle` (Beetle PSX standalone with the framework's hook patches) runs the same disc with the same JSON debug
-protocol. Beetle picks its BIOS by filename: SCPH-1001 must be copied as `analysis/oracle/bios/scph5501.bin`, or it
-silently boots OpenBIOS. Beetle ignores `quit`, so stop the process you started. Don't share input between the two
-processes in lockstep, and don't fall back to another emulator.
+protocol. `port-common/docs/BEETLE_ON_WINDOWS.md` says how to build and run it, muted and without a window. This port's
+values: `--disc "disc/Porsche Challenge (USA) (En,Fr,Es).cue" --port 4701`.
+Its source copy is `analysis/oracle/beetle-psx-src`; never build into another port's copy. Beetle ignores `quit`, so
+stop the process you started. Don't fall back to another emulator.
 
-psx-beetle on Windows (since 2026-12-15): this port has its own patched Beetle copy in
-`analysis/oracle/beetle-psx-src` (gitignored): `libretro/beetle-psx-libretro` at 5759277b plus the framework's 7
-`psxrecomp/docs/beetle_*.patch` hooks, applied in the order of `psxrecomp/docs/beetle-linux.md` (wtrace, sio_trace,
-cdcmd_trace, rtrace_irq, guest_cycles, cdc_dma_peek, spu_event; any other order fails). `psxrecomp/beetle-psx` is a
-junction to it (`beetle-psx` is ignored by the framework's `.gitignore`). The old shared checkout
-`../beetle-psx` is empty; don't build into another port's copy. In a new checkout or worktree make the
-junction with
-`New-Item -ItemType Junction -Path psxrecomp/beetle-psx -Target <repo>/analysis/oracle/beetle-psx-src`.
-
-```bash
-source ~/.local/share/retcomm/toolchains/cmake-clang-v1/latest/env.sh
-# once, in analysis/oracle/beetle-psx-src: the static archive comes out named .dll on mingw
-mingw32-make platform=mingw_x86_64 STATIC_LINKING=1 HAVE_LIGHTREC=0 -j16
-cp mednafen_psx_libretro.dll libmednafen_psx.a
-# the oracle, from the repo root
-cmake -S psxrecomp/runtime -B psxrecomp/runtime/build-win-beetle -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DPSX_DEBUG_TOOLS=ON -DPSX_EXECUTION_PROFILE=ENHANCED -DBUILD_TESTING=OFF -DPSX_RECOMP_UI=OFF
-cmake --build psxrecomp/runtime/build-win-beetle --target psx-beetle
-psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.bin \
-  --disc "disc/Porsche Challenge (USA) (En,Fr,Es).cue" --port 4701
-```
-
-- Run it without a window with `SDL_VIDEODRIVER=dummy` **and** `SDL_RENDER_DRIVER=software`; without the second it
-  fails at start (`SDL_CreateRenderer failed`) and exits. Mute it with `SDL_AUDIO_DRIVER=dummy` (SDL3) and
-  `SDL_AUDIODRIVER=dummy` (SDL2), and block pads with the variables above.
-- Beetle reports its frame in `ping` (no `frame` command) and runs at real-time pace (about 60 frames a second).
-  It has `read_ram`, `screenshot` (`path`), `press`/`set_input`, `get_registers` and the `wtrace_*` traces.
-  Its screenshot is the displayed area with overscan, not the native VRAM frame.
-- Pass absolute paths when another program launches it; a relative exe path failed from a Git Bash launch.
 - Checked 2026-12-15: Beetle boots the disc through the retail BIOS (Sony logo at frame ~525) to the language
   selection menu by frame 5000, the same screen as the native LLE boot at frame 5000.
 
@@ -168,14 +140,8 @@ psxrecomp/runtime/build-win-beetle/psx-beetle.exe analysis/oracle/bios/scph5501.
 - `src/`, `mods/preloaded/packages/`: the features and their option packages (see "Feature code and hooks").
   `port-common/shaders/`: the look presets (shared submodule). `aot/`: the recipe for the packed game code.
 - `packaging/`: the build kit's player scripts and texts (`kit/`, `windows/HOW_TO_RUN.txt`).
-- The kit's build flavor (the cmake options of every player build) is in one file, `packaging/kit/cmake_options.txt`.
-  `Build_From_Disc.cmd`, `build_from_disc.sh`, `scripts/build_kit_cache.sh`, the CI compile check in `release.yml` and
-  the setup launcher's wizard (`codegen_setup.c`'s `rebuild_cmake_options_file`) all pass it to `psxrecomp_cli.py
-  rebuild --cmake-options-file`, and so does `scripts/test_build.sh`. It keeps the mod developer channel off
-  (`-DPSX_MOD_DEVELOPER_CHANNEL=OFF`): mod features labelled `channel = "developer"` never reach players.
-  `rebuild` applies its `windows:` lines on Windows only: link-time optimisation (`-DPSX_RUNTIME_IPO=ON`, ThinLTO
-  cache off) is in the Windows flavor only, because Linux builds with the player's own compiler and no test builds
-  the game code there. `scripts/check_kit_options.py` fails when a path's effective options drift; run it after touching any of them.
+- `packaging/kit/cmake_options.txt`: the kit's build flavor, the CMake options of every player build
+  (`port-common/kit/README.md`, "Build flavor"). Run `scripts/check_kit_options.py` after a change to it.
 - `docs/RELEASING.md`: versions, the playtest zip, build kits and publishing. `CHANGELOG.md`: its version section becomes
   the release notes. `.github/workflows/`: `release.yml` builds, checks and publishes the kits, `check-release.yml`
   checks a published release; both are started by hand.
@@ -213,7 +179,7 @@ It does not cover compiled overlay code, the governor, Vulkan or scene functions
 - **Branches and commits.** Every fix, feature or chore gets its own new branch from `main`. Commit only after
   the user has tested and OK'd the change; push only when asked (push the fork first when the submodule pointer
   moved). Subjects `feat: …`, `fix: …`, `chore: …`; the body says why and gives the evidence. The repo's local git
-  config commits as "Ricardo Barros" with the GitHub noreply email.
+  config has the commit name and the GitHub noreply email.
 - **Remote.** GitHub `thypirate/porsche-challenge-recomp` (public). Non-commercial use
   only: players bring their own disc and BIOS. Releases are build kits only.
 
@@ -236,14 +202,9 @@ It does not cover compiled overlay code, the governor, Vulkan or scene functions
   the approach, then find every hook site in this game from its own code.
 - Bump the `psxrecomp` submodule deliberately and record why in `scratchpad.md`. The submodule pointers are the only
   record of the framework commits; `scripts/package_source_kit.sh` refuses a submodule checked out elsewhere.
-- `port-common/` is a submodule on `thypirate/psx-port-common` (MIT, branch `main`): the post-effect presets
-  (`shaders/*.pfx`, `*.glsl`) shared by the SF1-3 and Porsche ports. The game reads `shaders/` in its game root (this
-  folder: the runtime walks up from build-*/ to the first folder with CMakeLists.txt), so every build copies the
-  shared files into `shaders/` here (untracked, in .gitignore) and next to the exe
-  (`port-common/cmake/stage_shaders.cmake`); `scripts/package_source_kit.sh` puts them in the kit's `shaders/`.
-  Change a preset in psx-port-common and bump the pointer in every port. A file of the same name committed in
-  `shaders/` (`git add -f`; none today) overrides the shared one for this game only.
-  `smooth-motion/` holds the part of `src/pc_scene.c` that is the same in every game (static functions, included by
-  that file; its records, hooks, `SCENE_*` settings and the functions `scene_frame.h` and `scene_pair.h` declare stay
-  there): change it there and run the Smooth Motion identity gate in every port.
+- `port-common/` is a submodule on `thypirate/psx-port-common` (MIT, branch `main`); its `README.md` describes each part.
+  Change shared code there, then bump the pointer in every port. `shaders/` here gets the shared presets at build time
+  (untracked); a file of the same name committed there (`git add -f`; none today) overrides the shared one for this
+  game only. After a change in `smooth-motion/` (shared part of `src/pc_scene.c`), run the Smooth Motion identity gate
+  in every port.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.

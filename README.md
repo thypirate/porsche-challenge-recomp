@@ -119,7 +119,7 @@ first.
 ```text
 porsche-challenge-recomp/
 ├── game.toml, game_options.toml   title config: disc identity, video defaults, options
-├── symbols.toml, psx_symbols.h    names of identified game routines and addresses
+├── symbols.toml                   names of identified game routines and addresses
 ├── seeds/, codegen_setup.*        recompiler inputs (function entry points)
 ├── aot/                           how the game's packed code is unpacked and recompiled at build time
 ├── src/                           this port's own code: 60 fps, view and car detail, road gaps, widescreen, controls
@@ -128,7 +128,7 @@ porsche-challenge-recomp/
 ├── assets/                        the app icon and the README screenshot
 ├── packaging/                     build kit scripts and player instructions
 ├── scripts/                       release, test and packaging scripts
-├── docs/RELEASING.md              how releases are made
+├── docs/                          RELEASING.md (how releases are made), TESTING.md (test variables)
 ├── CHANGELOG.md                   what changed in each version
 ├── tools/                         symbol sync
 ├── psxrecomp/                     the framework (submodule: thypirate/psxrecomp fork)

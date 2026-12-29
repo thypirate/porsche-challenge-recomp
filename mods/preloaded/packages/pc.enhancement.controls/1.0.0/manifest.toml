@@ -3,7 +3,7 @@ id = "pc.enhancement.controls"
 version = "1.0.0"
 name = "Analog Controls"
 author = "porsche-challenge-recomp"
-description = "Plays with a modern gamepad's sticks and triggers: the left stick steers, the right trigger accelerates and the left trigger brakes, through the game's own analog controller support. Cross, Square and the D-pad keep working. A keyboard keeps the game's digital layout. Original keeps the PlayStation pad as the game first sees it. PC_CONTROLS=1/0 overrides the choice for a test run."
+description = "Plays with a modern gamepad's sticks and triggers: the left stick steers, the right trigger accelerates and the left trigger brakes, through the game's own analog controller support. Cross, Square and the D-pad keep working. A keyboard keeps the game's digital layout. Original keeps the PlayStation pad as the game first sees it."
 resolver = "declarative"
 save_compatibility = "shared"
 

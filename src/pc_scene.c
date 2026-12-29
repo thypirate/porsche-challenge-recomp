@@ -470,6 +470,8 @@ typedef struct {
     uint8_t depth;             /* PSX_PRESENTATION_DEPTH or PSX_PRESENTATION_SCENE_DEPTH */
     float native_sz[3];        /* value-validated SZ the native renderer reads from the packet */
     float near_z;              /* the vertices' projection near plane (0: none): nearer vertices are clipped */
+    uint8_t projected;         /* textured, and the GPU draws such packets from their projection when a corner is nearer
+                                * than near_z: cut_z */
     uint8_t affine;            /* has a screen-space subdivision vertex: textured affinely, as the native frame */
     uint8_t world;             /* bit k: vertex k is static level geometry */
     uint8_t gpu_persp;         /* textured: the GPU textures it perspective-correct (every corner word carries its
@@ -593,6 +595,33 @@ static Tri* new_tri(void) {
 }
 #define WELD_SPREAD 1.05f /* px: the weld moves a vertex by less than a pixel on each axis (below) */
 int gpu_pgxp_weld_enabled(uint64_t* hits); /* gpu.h */
+int gpu_ws_native_wide_projection_correction(uint64_t* vertices); /* gpu.h */
+int ws_native_wide_active(void); /* gpu.h */
+int ws_nw_extra(void); /* gpu.h */
+
+/* Does the GPU draw this textured packet from its projection because a corner is behind the near plane? Then a triangle
+ * whose screen words are flat still has an area, a corner whose word is away from its projection (far) was not drawn at
+ * that word, and the size limit does not apply. The conditions are those of gpu.c (gpu_ws_projective_enabled and the
+ * needs_clip test with the near-clip mod off): keep them the same. Fills lp for the caller when it returns 1. */
+static int gpu_projective_on(void) {
+    return !psx_mod_near_clip_enabled() && pgxp_projection_tracking() &&
+           gpu_ws_native_wide_projection_correction(NULL) && ws_native_wide_active() && ws_nw_extra() > 0 &&
+           gr_backend() == GR_BACKEND_OPENGL && gl_renderer_projective_supported();
+}
+static int gpu_projective_draw(const uint32_t* xy, const uint32_t* xya, int nv, PGXPProjection lp[4]) {
+    int behind = 0;
+    for (int v = 0; v < nv; v++) {
+        if (!xya[v] || !pgxp_load_projection(xya[v], xy[v], &lp[v]))
+            return 0;
+        if (lp[v].z < lp[v].near_z)
+            behind = 1;
+    }
+    return behind;
+}
+/* Where the GPU cuts a packet that it draws from its projection: at depth 1 (gpu_projective_clip.h), not at near_z,
+ * which only decides whether it does so. Cut at near_z, the wall beside the camera ended early in the in-betweens: the sky
+ * and an older picture showed at the edge of the widescreen view. */
+static float cut_z(const Tri* t) { return t->projected ? 1.0f : t->near_z; }
 
 static int s_drawn_precise; /* polygon(): the GPU draws this packet's corners at their PGXP positions */
 static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, uint32_t uv) {
@@ -693,6 +722,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
     }
     sat = projections && (sat || near_marked);
     const uint8_t gpu_clip = (uint8_t)(!psx_mod_near_clip_enabled() || sat);
+    const int projective = tex && gpu_projective_on();
     int band = 0;
     if (nv == 4 && !tex && !gour) {
         const int x0 = sext11(xy[0]), x1 = sext11(xy[1]), x2 = sext11(xy[2]), x3 = sext11(xy[3]);
@@ -729,6 +759,11 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
             s_drawn_precise = n == 4;
         }
     }
+    /* The GPU projects the whole packet when one corner is behind the near plane, so both halves of a quad and its
+     * neighbours must agree. Without the mark, the in-between started a far corner from the older frame's word
+     * (old_vertex): a wall beside the camera ended too early, with the sky and an older picture beside it at the edge of
+     * the widescreen view. With only some of the triangles marked, a thin crack opened between them. */
+    const int tri_sat = sat || (projective && gpu_projective_draw(xy, xya, nv, lp));
     for (int q = 0; q < (nv == 4 ? 2 : 1); q++) {
         Tri* t = new_tri();
         if (!t) return;
@@ -736,7 +771,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
         t->sub_source = sub ? sub->source : 0;
         t->band = (uint8_t)band;
         t->gpu_clip = gpu_clip;
-        t->sat = (uint8_t)sat;
+        t->projected = (uint8_t)projective;
         if (tex) {
             t->textured = 1;
             t->m.flags |= PSX_PRESENTATION_TEXTURED;
@@ -772,6 +807,9 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
             const int v = tris[q][k];
             vertex(t, k, xy[v], xya[v], col[v], uv[v]);
         }
+        const int flat = fabsf((t->ux[1] - t->ux[0]) * (t->uy[2] - t->uy[0]) -
+                               (t->uy[1] - t->uy[0]) * (t->ux[2] - t->ux[0])) < 1e-4f;
+        t->sat = (uint8_t)tri_sat;
         const int selective = psx_mod_selective_depth_enabled();
         const int scene = gl_renderer_get_pgxp_depth();
         if (!(cmd & 2) ? (selective || scene) : selective == 2) {
@@ -782,7 +820,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
             }
             if (!(marks & PGXP_F_PAINTER_ORDER)) {
                 if (selective && (marks & PGXP_F_DEPTH)) t->depth = PSX_PRESENTATION_DEPTH;
-                else if (!(cmd & 2) && scene && s_drawn_precise && !sat &&
+                else if (!(cmd & 2) && scene && s_drawn_precise && !tri_sat &&
                          t->native_sz[0] > 0 && t->native_sz[1] > 0 && t->native_sz[2] > 0)
                     t->depth = PSX_PRESENTATION_SCENE_DEPTH;
             }
@@ -796,7 +834,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
             t->gpu_persp = (uint8_t)persp;
         }
         if (oversize(t)) t->skip = 1; /* the GPU skips it */
-        if (sat) /* drawn from the projection the GPU takes, not a tag's (which can hold the saturated screen value) */
+        if (tri_sat) /* drawn from the projection the GPU takes, not a tag's (which can hold the saturated screen value) */
             for (int k = 0; k < 3; k++) {
                 const PGXPProjection* L = &lp[tris[q][k]];
                 P3* tp = &t->p[k];
@@ -814,8 +852,9 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
          * dark cracks across Logan's face in the in-betweens. A packet drawn from its projection (sat) is not collapsed by
          * its words: two corners beside the camera can saturate to the same word while the projected triangle has an area.
          * Left out as collapsed, it opened a wedge of the older picture (pc_backdrop) in the ground or barrier beside the
-         * camera, in the in-betweens only (largest on USA and Alpine, over 1000 native pixels). */
-        t->zero = !sat && fabsf((t->ux[1] - t->ux[0]) * (t->uy[2] - t->uy[0]) - (t->uy[1] - t->uy[0]) * (t->ux[2] - t->ux[0])) < 1e-4f;
+         * camera, in the in-betweens only (largest on USA and Alpine, over 1000 native pixels). A flat textured triangle
+         * with a corner behind the near plane is also projected, even without a saturated screen word. */
+        t->zero = !tri_sat && flat;
     }
 }
 
@@ -2099,9 +2138,12 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
             cv[k].v = uv[k][1];
             vertex_color(t, k, cv[k].c);
         }
-        ClipV co[4];
-        const int nv = clip ? clip_near(cv, t->near_z, co) : 3;
+        ClipV co[12];
+        int nv = clip ? clip_near(cv, cut_z(t), co) : 3;
         if (!clip) memcpy(co, cv, sizeof cv);
+        else if (t->projected)
+            nv = clip_box(co, nv, t->dx + ox, t->dy + y, m.clip[0] - 1.0, m.clip[2] + 2.0, m.clip[1] - 1.0,
+                          m.clip[3] + 2.0);
         for (int q = 0; q + 2 < nv && n < cap; q++) {
             const ClipV* tv[3] = {&co[0], &co[q + 1], &co[q + 2]};
             PsxPresentationTriangle* o = &s_out_tri[n];
@@ -2831,7 +2873,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 }
             }
             if ((behind && t->gpu_clip) || t->sat || spin_clip || sg) {
-                int nv = clip_near(cv, t->near_z, co);
+                int nv = clip_near(cv, cut_z(t), co);
                 nv = clip_box(co, nv, t->dx + ox, t->dy + y, m.clip[0] - 1.0, m.clip[2] + 2.0, m.clip[1] - 1.0,
                               m.clip[3] + 2.0);
                 s_clip.tris++;

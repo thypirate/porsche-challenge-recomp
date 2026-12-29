@@ -38,7 +38,11 @@ launcher.
 
 - **Smooth Motion: no more wedge in the ground or a barrier next to the camera.** Driving close to the roadside, an
   in-between frame could leave out one piece of road, grass or barrier at the edge of the picture and show a bit of the
-  previous picture there, for one sixtieth of a second. The piece is now drawn, as in the game's own frames.
+  previous picture there, for one sixtieth of a second. The piece is now drawn, as in the game's own frames. This
+  includes a rarer case, in which a corner of the piece is behind the camera.
+
+- **Smooth Motion: walls reach the edge of the widescreen picture.** With the car right against a wall, the in-between
+  frames could show a strip of sky at the far left or right edge, where the game's own frames show the wall.
 
 - **Where saves live.** `BUILD_FROM_DISC.txt` and the last line `build_from_disc.sh` prints said saves live in
   `build-release/`. Memory cards and save states are in `saves/` at the top of the kit; `build-release/` holds the

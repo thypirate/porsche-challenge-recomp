@@ -3,7 +3,10 @@
  * Port of the Syphon Filter 1 port's sf1_scene.c (itself from SF2/SF3): the frame records, pairing, motion field,
  * screen-space pairing, rendering and provider are that file's; the capture points are Porsche Challenge's
  * (SCUS-94187, CAR.EXE race code; analysis/phase3/smooth/sites.md, local). Comments further down that name addresses
- * describe the Syphon Filter code they were written for, unless they say "Porsche".
+ * describe the Syphon Filter code they were written for, unless they say "Porsche". So do the comments that name
+ * levels (SUBWAY, PARK, SLUMS ...), night vision, characters, cutscenes, user savestates or measurements: that
+ * evidence is from Syphon Filter. Their "20 Hz" is Syphon Filter's 20 fps with two in-betweens per game frame, not
+ * Porsche's 30 fps with one.
  *
  * Porsche Challenge runs its race at 30 fps: every frame is held for 2 vblanks (measured 2026-12-15 on all 12 tracks
  * and championship race 1: 250 of 250 swaps), so there is one in-between per game frame. The next frame's list is
@@ -2769,7 +2772,7 @@ static void pair_stats(const Rec* old, const Rec* nw) {
  * A savestate restore starts the window again, as it starts the pacer again (main.cpp re-zeroes s_frame_pacer).
  * A second in-between skipped after a drawn first one shows the first one's image again (no new render): the
  * native frame there would step the picture back from 1/3 to 0 and on to 1.
- * SF1_SMOOTH_GOVERNOR=0 draws every one. */
+ * PC_SMOOTH_GOVERNOR=0 draws every one. */
 #define GOV_PERIOD_NS 16683350ull /* 1 / 59.94 Hz */
 #define GOV_LATE_K2_NS 100000000ull /* 5% of two seconds: below about 57 vblanks a second */
 #define GOV_LATE_K1_NS 150000000ull /* 7.5%: below about 55.5 */

@@ -11,6 +11,12 @@ launcher.
 
 ## [Unreleased]
 
+### Changed
+
+- **The left stick now moves through the in-game menu**, one step per push. Before, only the D-pad did.
+- **The launcher has its own pictures of the controller and the memory card.** They replace product photos that showed
+  another company's logos.
+
 ## [0.5.1] - 2026-12-30
 
 ### Changed

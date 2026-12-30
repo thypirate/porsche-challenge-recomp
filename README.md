@@ -8,7 +8,7 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
 
 > [!NOTE]
 > Unofficial port (latest release:
-> [v0.1.0](https://github.com/thypirate/porsche-challenge-recomp/releases/tag/v0.1.0)). **The game is playable.** You need
+> [v0.5.0](https://github.com/thypirate/porsche-challenge-recomp/releases/tag/v0.5.0)). **The game is playable.** You need
 > your own copy of the game, which is not included. A BIOS dump of your own console is recommended; without one the
 > free OpenBIOS is used.
 
@@ -20,12 +20,12 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
   time and recompiled, so almost all of it runs as native code.
 - **Tested**: all 12 practice tracks (normal, long and interactive), a championship race, time trial, two-player and
   the attract demo.
-- **Released**: [v0.1.0](../../releases/tag/v0.1.0), build kits for Windows, Linux and macOS.
+- **Released**: [v0.5.0](../../releases/tag/v0.5.0), build kits for Windows, Linux and macOS.
 
 # Features
 
-Set in the game's launcher. Each one can be switched back to the original. The cars, tracks and handling stay as
-they were.
+Set in the game's launcher, and some of them in the in-game menu too. Each one can be switched back to the original.
+The cars, tracks and handling stay as they were.
 
 - **60 fps Smooth Motion**: races run at 60 fps instead of 30, built from the game's own geometry. The
   game itself still runs at its original speed. Two-player split screen included.
@@ -47,6 +47,8 @@ they were.
   pixels. Vivid, Cinematic and Crisp presets are also available.
 - **Analog controls**: with a gamepad, the right trigger is the throttle and the left trigger the brake, both
   pressure-sensitive, and the left stick steers. Clicking the right stick (R3) changes the camera.
+- **In-game menu** in the game's own style (F10, Ctrl+L or Select + L3): display, graphics, audio, game and system pages.
+  The full menu needs the OpenGL renderer; other renderers keep the small menu.
 - **Button remapping**: keyboard and gamepad buttons can be changed on the launcher's Controller page.
 
 |           |                              |

@@ -21,6 +21,10 @@ launcher.
 
 ### Fixed
 
+- **The finished race no longer flashes over the menus.** After a race, and most of all at the end of a championship leg,
+  Smooth Motion kept drawing the last race's picture between the menu's own pictures: a few flashes a second on the "save
+  progress" screen, about 15 a second in the championship's end credits. **Players sensitive to flashing light should
+  update.** Until then, turn Smooth Motion off (30 fps) before the end of a championship.
 - **`HOW_TO_RUN.txt` is now next to the built game after every kind of build.** Only `Build_From_Disc.cmd` copied it into
   `build-release`; the setup window and `--prepare` did not.
 - **Build kits no longer hold screenshots.** The README picture and the framework's pictures of other games are left out,

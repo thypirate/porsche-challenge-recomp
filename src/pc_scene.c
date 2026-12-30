@@ -1010,7 +1010,7 @@ static uint8_t* s_out_fix; /* per output triangle: vertices to move with the mot
 static PsxPresentationMaterial* s_out_mat;
 static int s_k, s_hold = 2, s_hold_count;
 static struct {
-    uint64_t calls, repeated, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, screen2d, wrong_area, area_slide, area_slide_drawn, slide_bands, unsupported, render_failed, cut;
+    uint64_t calls, repeated, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, stale, screen2d, wrong_area, area_slide, area_slide_drawn, slide_bands, unsupported, render_failed, cut;
     uint64_t handoff_cuts;
     uint64_t verts, verts_lerped;
     uint64_t build_ns, gpu_ns, max_ns;
@@ -2791,7 +2791,27 @@ static struct {
     uint64_t drawn[3], skipped[3], held, late_sum, late_max, late_n, forgiven, restores;
     int crop[4], drawn_k; /* the last drawn in-between's crop, and its position in this hold (0: none yet) */
 } s_gov;
+/* The newest frame pair belongs to a race only while that race runs. The records outlive it: after the last race of a
+ * championship leg the save screen and the credits hold each picture for several vblanks, and the provider filled those
+ * holds with the finished race's last pair, so the race flashed over the menu (player report 2026-12-30; screen 41:
+ * 3 to 6 race pictures a second). Two checks, because the next track loads with GAME.BIN already resident:
+ *   - s_race_code: GAME.BIN is the loaded code file (word 0x8005E988 = 2), read on the emulation thread every vblank;
+ *   - pair_stale: two new game pictures were shown since the pair came. In a race every new picture brings a new pair. */
+#define PC_OVERLAY 0x8005E988u
+static _Atomic int s_race_code;
+static uint64_t s_pair_seq; /* the pair pair_shown last saw, and the new game pictures shown since */
+static int s_pair_shown;
+static void pair_shown(void) {
+    const uint64_t seq = atomic_load(&s_rt_latest);
+    if (seq != s_pair_seq) {
+        s_pair_seq = seq;
+        s_pair_shown = 0;
+    }
+    if (s_pair_shown < 2) s_pair_shown++;
+}
+static int pair_stale(uint64_t seq) { return seq == s_pair_seq && s_pair_shown >= 2; }
 static void gov_vblank(void) {
+    atomic_store(&s_race_code, psx_mod_read_word(PC_OVERLAY) == 2u);
     const uint64_t now = now_ns();
     if (atomic_exchange(&s_gov_restart, 0)) s_gd.n = 0;
     if (s_gd.n && now - s_gd.t[(s_gd.n - 1) % GOV_RING] > 12 * GOV_PERIOD_NS) { /* the pacer forgives that */
@@ -2837,6 +2857,7 @@ static int provider(void* user, int x, int y, int w, int h, int repeated, int cr
     s_pv.calls++;
     s_presents++;
     if (!repeated) {
+        pair_shown();
         const int held = s_hold_count + 1;
         s_tm.hold[held < 9 ? held : 9]++;
         if (s_hold_count && held != s_hold) s_tm.miss++;
@@ -2879,6 +2900,7 @@ static int provider(void* user, int x, int y, int w, int h, int repeated, int cr
 static int provider_draw(int x, int y, int w, int h, int crop[4]) {
     const uint64_t seq = atomic_load(&s_rt_latest);
     if (!seq) { s_pv.no_pair++; return 0; }
+    if (!atomic_load(&s_race_code) || pair_stale(seq)) { s_pv.stale++; return 0; }
     const Rec* nw = &s_rec[seq % SLOTS];
     const Rec* old = &s_rec[(seq - 1) % SLOTS];
     if (atomic_load(&nw->seq) != seq || atomic_load(&old->seq) != seq - 1 || !nw->texture) {
@@ -3260,7 +3282,7 @@ static int command(const char* args, char* reply, int cap) {
         return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"cut\":%llu,"
                         "\"handoff_cuts\":%llu,"
                         "\"render_failed\":%llu,\"screen2d\":%llu,\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu,"
-                        "\"depth\":%llu,\"wrong_area\":%llu,\"area_slide\":%llu,\"area_slide_drawn\":%llu,\"slide_bands\":%llu,\"unsupported\":%llu}",
+                        "\"depth\":%llu,\"wrong_area\":%llu,\"area_slide\":%llu,\"area_slide_drawn\":%llu,\"slide_bands\":%llu,\"unsupported\":%llu,\"stale\":%llu}",
                         (unsigned long long)s_pv.calls, (unsigned long long)s_pv.repeated,
                         (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.cut,
                         (unsigned long long)s_pv.handoff_cuts,
@@ -3269,7 +3291,7 @@ static int command(const char* args, char* reply, int cap) {
                         (unsigned long long)(s_pv.max_ns / 1000), (unsigned long long)s_pv.depth,
                         (unsigned long long)s_pv.wrong_area, (unsigned long long)s_pv.area_slide,
                         (unsigned long long)s_pv.area_slide_drawn, (unsigned long long)s_pv.slide_bands,
-                        (unsigned long long)s_pv.unsupported);
+                        (unsigned long long)s_pv.unsupported, (unsigned long long)s_pv.stale);
     if (!strcmp(args, "how")) {
         const int r = snprintf(reply, (size_t)cap, "{\"L\":%llu,\"T\":%llu,\"A\":%llu,\"P\":%llu,\"S\":%llu,\"H\":%llu,\"X\":%llu,\"D\":%llu,\"R\":%llu}",
                                (unsigned long long)s_how[0], (unsigned long long)s_how[1], (unsigned long long)s_how[2],

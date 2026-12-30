@@ -76,10 +76,11 @@ controls, choose Keyboard or your gamepad under Player 1 > Input, then open
 Configure. For two players, choose the second input under Player 2.
 
 Game menu: press F10, Ctrl+L or Select+L3 while you play. It has the display,
-graphics, sound and main game settings, and changes are saved. Some settings
-restart the game when the menu closes, and the menu says so: save first. The
-full menu needs the OpenGL renderer (the default); the other renderers show a
-smaller one. F7 opens the save states screen.
+graphics, sound and main game settings, and changes are saved. The D-pad or the
+left stick moves through it. Some settings restart the game when the menu
+closes, and the menu says so: save first. The full menu needs the OpenGL
+renderer (the default); the other renderers show a smaller one. F7 opens the
+save states screen.
 
 F shows the frame rate, frame times, sound buffer and renderer details. Rebind
 keys on the launcher's Hotkeys page.

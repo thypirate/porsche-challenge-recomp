@@ -11,6 +11,8 @@ launcher.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-30
+
 ### Changed
 
 - **The left stick now moves through the in-game menu**, one step per push. Before, only the D-pad did.

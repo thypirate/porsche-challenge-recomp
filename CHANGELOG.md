@@ -11,6 +11,8 @@ launcher.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-30
+
 ### Changed
 
 - **Framework updated to PSXRecomp b0ffcf29.** With the free OpenBIOS, numbers in a game's data files that are followed by

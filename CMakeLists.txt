@@ -40,9 +40,9 @@ psxrecomp_add_game_runtime(psx-runtime
     # No LAUNCHER_BOXART: the launcher ships no cover art and draws its placeholder. Players can add their own in
     # <build dir>/artwork/SCUS-94187/: build-win/ in a checkout, build-release/ in a build kit.
     APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
-    # Committed game C (psxrecomp_cli.py generate; git add generated). Release
-    # CI configures with -DPSXRECOMP_REQUIRE_GAME_C=ON so a checkout without
-    # it fails instead of building a setup host.
+    # Game C that psxrecomp_cli.py generate writes from the disc (generated/ is gitignored, never committed).
+    # Game builds (scripts/test_build.sh) configure with -DPSXRECOMP_REQUIRE_GAME_C=ON so a checkout without it
+    # fails instead of building a setup host.
     GEN_MARKER "generated/SCUS_941.87_dispatch.c"
     GEN_FULL_GLOB "generated/SCUS_941.87_full_*.c"
     # Static overlay shard that `generate` builds from aot/overlays.json (linked only when present): the packed

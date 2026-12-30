@@ -10,8 +10,8 @@ Porsche Challenge Recompiled - Windows x64 (needs Windows 10 or later)
 
 The defaults are the recommended setup: "Smooth" rendering, 16:9, Smooth
 Motion at 60 fps, far view, full car models and analog controls, in a window.
-Change anything in the launcher before you press Play; settings apply on the
-next launch.
+Change anything in the launcher before you press Play; launcher settings
+apply on the next launch.
 
 Settings (in the launcher)
 
@@ -75,9 +75,14 @@ left trigger the brake (both pressure-sensitive), and clicking the right stick
 controls, choose Keyboard or your gamepad under Player 1 > Input, then open
 Configure. For two players, choose the second input under Player 2.
 
-In game: F10 (or Select + L3 on the gamepad) opens the game menu, with the
-save states. F shows the frame rate, frame times, sound buffer and renderer
-details. Rebind keys on the launcher's Hotkeys page.
+Game menu: press F10, Ctrl+L or Select+L3 while you play. It has the display,
+graphics, sound and main game settings, and changes are saved. Some settings
+restart the game when the menu closes, and the menu says so: save first. The
+full menu needs the OpenGL renderer (the default); the other renderers show a
+smaller one. F7 opens the save states screen.
+
+F shows the frame rate, frame times, sound buffer and renderer details. Rebind
+keys on the launcher's Hotkeys page.
 
 Known: in a two-player race the first 2 or 3 seconds can run a little below
 full speed on a slower PC. A rare white line in the road can remain when the

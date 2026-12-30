@@ -11,81 +11,57 @@ launcher.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Added
 
-- **New in-game menu.** F10, Ctrl+L, or Select + L3 on a controller now opens a full menu
-  in the game's own style: an outlined title, a night-blue band and pills joined by thin lines, drawn for this port in coarse pixels.
-  Five pages: Display (fullscreen, window size, scanlines, smoothing, dithering), Graphics (renderer, internal
-  resolution, PGXP, antialiasing, CRT filter), Audio (volume), Game (frame rate, picture shape and steady geometry)
-  and System (pause, restart, return to the launcher, quit). L1 and R1 change page, and the mouse works too. Changes are
-  saved and show in the launcher. Some settings restart the game when the menu closes, and the menu says so: save first.
-  The menu needs the OpenGL renderer; the others keep the small one.
-- **Save states screen in the same style.** F7 shows the slots as the menu's pills, each joined to the time it was
-  saved, with the selected slot's picture in the blue band. The keys and buttons are the same as before.
-- **Launcher in the same style.** The launcher, its settings and the first-start setup that builds the game from your
-  disc use the menu's band, light trails, colours and font. Everything is where it was.
+- **New in-game menu.** F10, Ctrl+L or Select + L3 opens a full menu in the game's own night-blue style. Five pages:
+  Display, Graphics, Audio, Game (frame rate, picture shape and steady geometry) and System. L1 and R1 change page; the
+  mouse works too. Changes are saved. Some settings restart the game when the menu closes, and the menu says so: save
+  first. It needs the OpenGL renderer; the others keep the small menu.
+- **Save states screen in the same style.** F7 shows the slots as the menu's pills with their save times, and the
+  selected slot's picture. The keys and buttons are the same as before.
+- **Launcher in the same style.** The launcher and the first-start setup use the menu's band, light trails, colours and
+  font. Everything is where it was.
 
 ### Fixed
 
-- **Smooth Motion works again at very high resolutions.** Above 16x the original resolution, for example 4K with 2x
-  supersampling or 8K, it switched itself off without a message and races ran at 30 fps. The in-between frames are now
-  drawn there too, as many as the graphics card has time for.
-
-- **Sound no longer cuts out when the PC falls slightly behind.** When drawing took a little too long (a high internal
-  resolution, a slower graphics card or a busy PC), the game ran 1 to 5% slow without dropping any in-between frame, and
-  the sound cut out every few seconds. It now skips an in-between frame as soon as it is one frame late, so the game
-  and its sound catch up. At full speed nothing is skipped.
-
-- **Smooth Motion: no more wedge in the ground or a barrier next to the camera.** Driving close to the roadside, an
-  in-between frame could leave out one piece of road, grass or barrier at the edge of the picture and show a bit of the
-  previous picture there, for one sixtieth of a second. The piece is now drawn, as in the game's own frames. This
-  includes a rarer case, in which a corner of the piece is behind the camera.
-
+- **Smooth Motion works again at very high resolutions.** Above 16x the original resolution, for example 8K, it switched
+  itself off and races ran at 30 fps. It now stays on, with as many in-between frames as the graphics card has time for.
+- **Sound no longer cuts out when the PC falls slightly behind.** When drawing took a little too long, the game ran 1 to
+  5% slow and the sound cut out every few seconds. It now skips an in-between frame as soon as it is one frame late, so
+  game and sound catch up; at full speed nothing is skipped.
+- **Smooth Motion: no more wedge in the ground or a barrier next to the camera.** Close to the roadside, an in-between
+  frame could leave out a piece of road, grass or barrier and show a bit of the previous picture there. The piece is now
+  drawn, also when one of its corners is behind the camera.
 - **Smooth Motion: walls reach the edge of the widescreen picture.** With the car right against a wall, the in-between
-  frames could show a strip of sky at the far left or right edge, where the game's own frames show the wall.
-
-- **Where saves live.** `BUILD_FROM_DISC.txt` and the last line `build_from_disc.sh` prints said saves live in
-  `build-release/`. Memory cards and save states are in `saves/` at the top of the kit; `build-release/` holds the
-  settings.
+  frames could show a strip of sky at the far left or right edge. They now show the wall, as the game's own frames do.
+- **Where saves live.** Memory cards and save states are in `saves/` at the top of the kit. `BUILD_FROM_DISC.txt` and
+  `build_from_disc.sh` named `build-release/`, which holds the settings.
 
 ### Changed
 
-- **No folder window after a build.** When the Windows build finishes, the game's folder no longer opens in Explorer.
-  The build window still shows where the game is.
-
-- **Framework updated to PSXRecomp 12a19be4.** When the game writes the same display mode again (most games do it
-  every frame), the renderer no longer stops to wait for the game. The setup program can build the game without a
-  window (`--prepare`), for RecompLauncher. Test runs: injected debug input now hands Player 1 back as a neutral pad
-  when it ends, so a held direction no longer carries into a savestate. Closing the menu after changing the internal
-  resolution no longer restarts the game when the renderer can change it live. Quitting the game no longer writes a
-  freeze report. Reading the disc right after the game pauses it now takes as long as on a console. Builds with the
-  Vulkan renderer now follow the dithering setting there too; OpenGL draws the same picture as before.
-
-- **Options are read with the framework's helpers.** The game reads its launcher options through PSXRecomp's shared
-  option helpers instead of its own copies of the same code. Every option does what it did before. For test runs,
-  `PC_WIDESCREEN` now takes the same values as the other ports: `16_9`, `16:9`, `21_9` or `fit`.
-
-- **Colour presets come from a shared repository.** The eight post-effect files (Polish, Vivid, Cinematic, Crisp)
-  now live in [psx-port-common](https://github.com/thypirate/psx-port-common), MIT, a submodule at `port-common/`.
-  The build copies them into `shaders/`, and kits ship them there as before. The presets look the same.
-  `git submodule update --init --recursive` fetches it.
-
-- **Release kits come from the shared pipeline in psx-port-common.** The kit scripts, the player scripts (`Build_From_Disc.cmd`, `build_from_disc.sh`, `play.sh`) and the release workflow are now one shared copy; this port keeps only its values in `packaging/port.env`. The player scripts pick up fixes the other ports already had: `build_from_disc.sh` also takes `--bios=`, `--disc` and `--disc=`, and `play.sh` takes `--bios`.
-
-- **Unused developer debug commands removed from the scene module.** Scene debug subcommands and counters that no test script used are gone, along with the per-frame bookkeeping they needed. No change in play; the commands the test scripts use reply as before.
-
-- **Part of the Smooth Motion code is now shared with the other ports.** The functions of the scene module that are
-  the same in all four games, or differ in a line or two, moved to `port-common/smooth-motion/`. No change in play: the
-  compiler makes the same machine code for the module as before, but for three functions that do the same work in
-  another order.
-
-- **Unused A/B test switches are gone from the Smooth Motion code.** They only compared a fix with the picture before it,
-  and nothing used them any more: the environment variable `PC_CLIP_BOX` and the `pc_scene` debug subcommands `w0/w1`,
-  `u0/u1`, `g0/g1`, `bd0/bd1` and `spin0/spin1`. No change in play: the fixes stay on, and the status replies `under`,
-  `gone`, `bd` and `spin` read as before.
-
-- **No console logo in the launcher.** The launcher no longer shows the PlayStation shapes next to the game title, and
-  the build kit no longer carries official box art, disc art or console logos for other consoles.
+- **No folder window after a build.** Explorer no longer opens when the Windows build finishes. The build window still
+  shows where the game is.
+- **Framework updated to PSXRecomp 12a19be4.** The renderer no longer waits when the game sets the same display mode
+  again, and reading the disc right after a pause takes as long as on a console. The setup program can build the game
+  without a window (`--prepare`), a resolution change that works live no longer restarts the game, and quitting no
+  longer writes a freeze report. Builds with the Vulkan renderer now follow the dithering setting; OpenGL draws the same
+  picture as before. In test runs, debug input returns a neutral pad when it ends.
+- **Options are read with the framework's helpers.** Every option does what it did before. For test runs,
+  `PC_WIDESCREEN` now takes `16_9`, `16:9`, `21_9` or `fit`.
+- **Colour presets come from a shared repository.** Polish, Vivid, Cinematic and Crisp now live in
+  [psx-port-common](https://github.com/thypirate/psx-port-common) (MIT), at `port-common/`. They look the same.
+- **Release kits come from the shared pipeline in psx-port-common.** This port keeps only its values in
+  `packaging/port.env`. `build_from_disc.sh` also takes `--bios=`, `--disc` and `--disc=`, and `play.sh` takes `--bios`.
+- **Unused developer debug commands removed from the scene module.** No test script used them. No change in play.
+- **Part of the Smooth Motion code is now shared with the other ports.** The shared functions moved to
+  `port-common/smooth-motion/`. No change in play: the compiler makes the same machine code, but for three functions
+  that do the same work in another order.
+- **Unused A/B test switches are gone from the Smooth Motion code.** The commit history lists them. No change in play:
+  the fixes they compared stay on.
+- **No console logo in the launcher.** The PlayStation shapes are gone, and so are the official box art, disc art and
+  console logos in the build kit.
 
 ## [0.4.0] - 2026-12-23
 

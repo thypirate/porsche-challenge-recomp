@@ -21,7 +21,7 @@ engine sites, byte patterns and addresses do not. The project layout is PSXRecom
 fork `thypirate/psxrecomp`, branch `main`, and `recomp-ui/` (the launcher) on the fork
 `thypirate/recomp-ui`, branch `master`.
 
-Status (2026-12-30): first release 0.1.0 (2026-12-19), latest 0.5.0 (`CHANGELOG.md`).
+Status (2026-12-30): first release 0.1.0 (2026-12-19), latest 0.5.1 (`CHANGELOG.md`).
 The whole game runs natively and every planned
 feature is on `main`: Smooth Motion 60 fps (one and two players), Far view, full car models, widescreen, PGXP, look
 settings, analog controls, plus the road gap, retry-screen and attract demo fixes. The game is

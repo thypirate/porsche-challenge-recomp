@@ -60,7 +60,7 @@ psxrecomp_add_game_runtime(psx-runtime
 include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/stage_shaders.cmake")
 psx_port_stage_shaders(psx-runtime)
 
-# Stage game.toml and game_options.toml next to the exe for direct build/ launches.
+# Stage game.toml, game_options.toml and HOW_TO_RUN.txt next to the exe for direct build/ launches.
 psx_port_stage_configs(psx-runtime)
 
 # The in-game menu's drawing, kept in the shared code (port-common/menu, MIT; the font is Kanit, SIL OFL).

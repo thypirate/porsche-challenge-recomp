@@ -86,8 +86,13 @@ enum { SRC_NONE, SRC_WORLD };
  * instruction word gives the packet address (base register + offset) and the GTE slot. The vertex is tagged from the
  * drawing call's instance (the mesh or model record taken at the renderer's entry) and its local coordinates, still
  * in the GTE's input registers (RTPT: V0..V2 by slot; RTPS: V0), and bound to the word the store is about to write,
- * with mirror mode's x flip (0x1FF - x, which the game applies right after) already applied. */
+ * with mirror mode's x flip (0x1FF - x, which the game applies right after) already applied. The vertex's projection
+ * gets the same flip (sxy_store): the in-between is drawn from it, and without the flip every second picture of a
+ * mirror mode race showed the track unmirrored (player report, 0.5.2). */
 #define PC_MIRROR 0x8005D2C0u
+#define PC_MIRROR_X 0x1FF /* whole pixels, as the game flips the word */
+#define PC_MIRROR_EXACT 512 /* exact places: a word is its exact place rounded down, before and after the flip */
+static int s_mirror; /* mirror mode at the vertex being stored */
 static uint32_t s_inst;
 static struct { uint64_t rtpt, rtps, entries, bad, mismatch, hud, sat; } s_pcs;
 /* Static level geometry (the track's renderers and the segment props of 0x800BC20C): its view position moves with
@@ -204,7 +209,7 @@ static SrcV pc_vertex(const struct CPUState* cpu, uint32_t k, uint32_t kin, uint
     const double Y = (int32_t)c[6] + (r[3] * vx + r[4] * vy + r[5] * vz) / 4096.0;
     const double Z = (int32_t)c[7] + (r[6] * vx + r[7] * vy + r[8] * vz) / 4096.0;
     const double h = (double)(c[26] & 0xFFFFu), ofx = (int32_t)c[24] / 65536.0, ofy = (int32_t)c[25] / 65536.0;
-    s_gte_h = h; s_gte_ofx = ofx; s_gte_ofy = ofy;
+    s_gte_h = h; s_gte_ofx = s_mirror ? PC_MIRROR_EXACT - ofx : ofx; s_gte_ofy = ofy;
     if (fabs(Z) < 0.5) return s;
     const uint32_t sxy = cpu->gte_data[12 + k];
     const int x = (int16_t)sxy, y = (int16_t)(sxy >> 16);
@@ -262,13 +267,18 @@ static void sxy_store(struct CPUState* cpu, uint32_t a, int rtps) {
         base = mix(mix(mix(0x50C1u, rec ^ s_view_key), psx_mod_read_word(rec + 16u)), psx_mod_read_word(rec + 20u));
         key = mix(base, rtps ? 3u : k);
     }
+    const uint32_t staged = s_nstage;
     SrcV v = pc_vertex(cpu, k, rtps ? 0 : k, key);
+    if (s_mirror) { /* x/z -> 512 - x/z, in the frame's staged copy too */
+        v.p.x = PC_MIRROR_EXACT * v.p.z - v.p.x;
+        if (s_nstage > staged) s_stage[staged].p.x = v.p.x;
+    }
     v.grp = (uint32_t)(base >> 32) | 1u;
     v.src = SRC_WORLD;
     v.world = s_inst_world;
     gte_focal(cpu, v.f);
     uint32_t word = cpu->gte_data[12 + k];
-    if (psx_mod_read_word(PC_MIRROR)) word = (word & 0xFFFF0000u) | ((0x1FFu - word) & 0xFFFFu);
+    if (s_mirror) word = (word & 0xFFFF0000u) | ((PC_MIRROR_X - word) & 0xFFFFu);
     bind_word(addr, word, &v);
     if (rtps) s_pcs.rtps++; else s_pcs.rtpt++;
 }
@@ -295,8 +305,62 @@ static void car_depth_note(const struct CPUState* cpu, uint32_t a) {
     if ((cpu->gte_data[17 + (rt - 12)] & 0xFFFFu) >= 2048u) return;
     s_dpend = cpu->gpr[(w >> 21) & 31] + (uint32_t)(int32_t)(int16_t)(w & 0xFFFFu);
 }
-static void sxy_rtpt(struct CPUState* cpu, uint32_t a) { car_depth_note(cpu, a); if (on()) sxy_store(cpu, a, 0); }
-static void sxy_rtps(struct CPUState* cpu, uint32_t a) { car_depth_note(cpu, a); if (on()) sxy_store(cpu, a, 1); }
+/* Mirror mode and the exact corners. The game flips a stored corner with a halfword write (lhu, 0x1FF - x, sh), and with
+ * it the runtime forgets what it knows of the vertex: its place between the pixels, its depth and its projection. A mirror
+ * mode race was drawn without geometry correction, perspective texturing and the depth buffer, and the car marks above
+ * were lost. Each corner is noted at its store and given back, flipped, when its list is sent (mirror_restore). A corner
+ * that no longer holds the flipped word was changed by the game and is left alone.
+ * The GPU draws a textured packet from its projections when a corner is nearer than near_z, or its word is at the GTE's
+ * limits (-1024, 1023). The flip moves those limits, and takes a corner left of -512 past the GPU's 11 bits: near_z above
+ * the corner's own depth asks for the same path. Independent of Smooth Motion. */
+#define MIRROR_CAP 32768u
+typedef struct { uint32_t addr, word; int32_t x16, y16; PGXPProjection p; uint8_t exact, projected, edge, mark; } MirrorCorner;
+static MirrorCorner s_mcorner[MIRROR_CAP];
+static uint32_t s_nmcorner;
+static struct { uint64_t noted, restored, changed, full; } s_mstat;
+static void mirror_note(const struct CPUState* cpu, uint32_t a) {
+    s_mirror = psx_mod_read_word(PC_MIRROR) != 0u;
+    if (!s_mirror) return;
+    const uint32_t w = psx_mod_read_word(a), rt = (w >> 16) & 31;
+    if ((w >> 26) != 0x3A || rt < 12 || rt > 14) return;
+    if (s_nmcorner >= MIRROR_CAP) { s_mstat.full++; return; }
+    MirrorCorner* c = &s_mcorner[s_nmcorner];
+    const uint32_t word = cpu->gte_data[rt];
+    const int x = (int16_t)word;
+    c->addr = cpu->gpr[(w >> 21) & 31] + (uint32_t)(int32_t)(int16_t)(w & 0xFFFFu);
+    c->word = (word & 0xFFFF0000u) | ((PC_MIRROR_X - word) & 0xFFFFu);
+    c->exact = (uint8_t)pgxp_get_gte_sxy_checked(rt - 12, word, 1, &c->x16, &c->y16);
+    c->projected = (uint8_t)pgxp_get_gte_projection(rt - 12, word, &c->p);
+    c->edge = x == 1023 || PC_MIRROR_X - x > 1023;
+    c->mark = s_dpend == c->addr;
+    if (c->mark) s_dpend = 0;
+    if (c->exact) { s_nmcorner++; s_mstat.noted++; }
+}
+static void mirror_restore(void) {
+    for (uint32_t i = 0; i < s_nmcorner; i++) {
+        const MirrorCorner* c = &s_mcorner[i];
+        if (psx_mod_read_word(c->addr) != c->word) { s_mstat.changed++; continue; }
+        const int64_t x16 = (int64_t)PC_MIRROR_EXACT * 65536 - 1 - c->x16;
+        if (x16 < INT32_MIN || x16 > INT32_MAX) continue;
+        psx_mod_pgxp_set_position(c->addr, c->word, (int32_t)x16, c->y16);
+        if (c->projected)
+            (void)psx_mod_pgxp_attach_projection(c->addr, c->word, PC_MIRROR_EXACT * c->p.z - c->p.x, c->p.y, c->p.z,
+                                                 c->edge ? fmaxf(c->p.near_z, c->p.z + 1.0f) : c->p.near_z);
+        if (c->mark) { psx_mod_pgxp_mark_depth(c->addr); s_dmarked++; }
+        s_mstat.restored++;
+    }
+    s_nmcorner = 0;
+}
+static void sxy_rtpt(struct CPUState* cpu, uint32_t a) {
+    car_depth_note(cpu, a);
+    mirror_note(cpu, a);
+    if (on()) sxy_store(cpu, a, 0);
+}
+static void sxy_rtps(struct CPUState* cpu, uint32_t a) {
+    car_depth_note(cpu, a);
+    mirror_note(cpu, a);
+    if (on()) sxy_store(cpu, a, 1);
+}
 
 /* How a subdivision corner was built, for scene_frame.h (deriv_find). Porsche Challenge does not subdivide polygons, so
  * no frame ever holds one. */
@@ -317,6 +381,7 @@ typedef struct {
     uint16_t pkt;              /* packet index within its list */
     uint16_t sub_source;       /* scene_frame.h: the original packet of a subdivision; always 0 here */
     uint8_t skip;              /* debug: kept for the probe only (the GPU rejects it) */
+    uint8_t wrap;              /* mirror mode: a corner's word wrapped at 11 bits (mirror_unwrap) */
     uint8_t zero;              /* the game collapsed its corners (no area at ux/uy, before the weld): no pixel */
     uint8_t depth;             /* PSX_PRESENTATION_DEPTH or PSX_PRESENTATION_SCENE_DEPTH */
     float native_sz[3];        /* value-validated SZ the native renderer reads from the packet */
@@ -470,6 +535,23 @@ static int gpu_projective_draw(const uint32_t* xy, const uint32_t* xya, int nv, 
 static float cut_z(const Tri* t) { return t->projected ? 1.0f : t->near_z; }
 
 static int s_drawn_precise; /* polygon(): the GPU draws this packet's corners at their PGXP positions */
+/* Mirror mode's flip takes a GTE x of -1024..1023 to 1535..-512, and the GPU keeps 11 bits: a corner right of 1023
+ * arrives 2048 further left. The in-between started from there: a car beside the camera, off screen on the right in both
+ * game frames, crossed the picture (two-player start). Its place is taken back to the right; which triangles the GPU
+ * drops for their size (Tri.skip) still comes from the packet's words. */
+static void mirror_unwrap(Tri* t, int k) {
+    if (!s_mirror || t->sx[k] >= 0x1FF - 1023) return;
+    t->wrap = 1;
+    t->sx[k] = (int16_t)(t->sx[k] + 2048);
+    t->gx[k] += 2048.0f;
+    t->ux[k] += 2048.0f;
+    P3* p = &t->p[k];
+    if (p->z > 0.5f && fabsf(t->gx[k] - p->x / p->z) <= 2.0f && fabsf(t->gy[k] - p->y / p->z) <= 2.0f) {
+        t->far &= (uint8_t)~(1u << k); /* native_position compared the wrapped place */
+        p->x = t->gx[k] * p->z;
+        p->y = t->gy[k] * p->z;
+    }
+}
 static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, uint32_t uv) {
     t->sx[k] = (int16_t)sext11(word);
     t->sy[k] = (int16_t)sext11(word >> 16);
@@ -492,6 +574,7 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
                 t->f[1] = b.f[1];
             }
             native_position(t, k, addr, word, &t->p[k]);
+            mirror_unwrap(t, k);
             t->tok[k] = b.tok;
             t->src[k] = b.src;
             t->proj |= (uint8_t)(1u << k);
@@ -653,7 +736,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
             }
             t->gpu_persp = (uint8_t)persp;
         }
-        if (oversize(t)) t->skip = 1; /* the GPU skips it */
+        if (psx_gpu_triangle_oversize(pxs, pys, tris[q][0], tris[q][1], tris[q][2])) t->skip = 1; /* the GPU skips it */
         if (tri_sat) /* drawn from the projection the GPU takes, not a tag's (which can hold the saturated screen value) */
             for (int k = 0; k < 3; k++) {
                 const PGXPProjection* L = &lp[tris[q][k]];
@@ -823,6 +906,7 @@ static int post_list(uint32_t n0) {
 static void ot_dma(struct CPUState* cpu, uint32_t a) {
     (void)a;
     car_depth_flush();
+    mirror_restore();
     if (!on() || !s_rec) return;
     if (!s_fill) s_fill = rec_begin();
     s_walk.lists++;
@@ -2627,6 +2711,10 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     qy[k] = (float)o->vertices[k].y;
                 }
                 keep = keep && size_fits(qx, qy);
+                if (keep && t->wrap) { /* its corners fit once unwrapped: only if the older frame's GPU drew it */
+                    const Tri* ot = otri_find(old, t);
+                    keep = ot && !ot->skip;
+                }
             }
             if (!keep) {
                 how[0] = 'X';
@@ -3228,7 +3316,10 @@ static int command(const char* args, char* reply, int cap) {
                         (unsigned long long)s_under.frames, (unsigned long long)s_under.tris,
                         (unsigned long long)s_under.no_map);
     if (!strcmp(args, "cdepth")) /* close-up car sorting: store addresses marked */
-        return snprintf(reply, (size_t)cap, "{\"on\":%d,\"marked\":%llu}", pc_detail_car_depth(),
+        return snprintf(reply, (size_t)cap,
+                        "{\"on\":%d,\"mirror\":{\"noted\":%llu,\"restored\":%llu,\"changed\":%llu,\"full\":%llu},\"marked\":%llu}",
+                        pc_detail_car_depth(), (unsigned long long)s_mstat.noted, (unsigned long long)s_mstat.restored,
+                        (unsigned long long)s_mstat.changed, (unsigned long long)s_mstat.full,
                         (unsigned long long)s_dmarked);
     if (!strcmp(args, "wheel") || !strcmp(args, "wheel0") || !strcmp(args, "wheel1")) {
         if (args[5]) s_wheel_on = args[5] == '1';

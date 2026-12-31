@@ -11,6 +11,8 @@ launcher.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-31
+
 ### Changed
 
 - **Framework updated to PSXRecomp bd1b1261.** Smooth Motion now also draws in-between pictures with the Vulkan

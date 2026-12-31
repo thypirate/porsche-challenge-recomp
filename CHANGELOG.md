@@ -11,6 +11,12 @@ launcher.
 
 ## [Unreleased]
 
+### Changed
+
+- **Framework updated to PSXRecomp bd1b1261.** Smooth Motion now also draws in-between pictures with the Vulkan
+  renderer, but it can skip many of them in heavy scenes. OpenGL, the default, stays the best choice and is unchanged.
+  Only builds made with the Vulkan SDK installed have the Vulkan renderer.
+
 ## [0.5.2] - 2026-12-30
 
 ### Changed

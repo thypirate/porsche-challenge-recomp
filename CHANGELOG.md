@@ -17,6 +17,13 @@ launcher.
   renderer, but it can skip many of them in heavy scenes. OpenGL, the default, stays the best choice and is unchanged.
   Only builds made with the Vulkan SDK installed have the Vulkan renderer.
 
+### Fixed
+
+- **Mirror mode no longer flashes.** With Smooth Motion on, every second picture showed the track unmirrored. A car just
+  outside the right edge could also jump into the middle of those pictures.
+- **Mirror mode has the same picture quality as the normal mode.** Geometry correction, perspective texturing and the
+  sorting of close-up car parts did not work there: road textures were blocky and bent, and thin lines were jagged.
+
 ## [0.5.2] - 2026-12-30
 
 ### Changed

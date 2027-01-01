@@ -15,7 +15,7 @@
  * plays with the D-pad unless the player presses the Analog shortcut. "Modern" presents a DualShock in analog mode
  * whenever a gamepad is assigned to the port (a title pad transform), and feeds it:
  *   - steering: the left stick's X, with a small dead zone (sticks rest a few percent off centre) rescaled so full
- *     lock is unchanged; the D-pad steers at full lock;
+ *     lock is unchanged, around the game's own centre (steer_axis); the D-pad steers at full lock;
  *   - pedals: the right trigger (or Cross, or the right stick up) is the throttle, the left trigger (or Square, or the
  *     right stick down) the brake, each written as the right stick's Y the game reads (brake wins when both are
  *     pressed: one axis carries both pedals);
@@ -26,7 +26,8 @@
  *   - every other button passes through unchanged (gears on L1/R1, menus on the D-pad and Cross).
  * Observed 2026-12-17 (headless, Stuttgart, host layer): LT 255 with the L2 bit cycled the camera on every press;
  * LT 255 without it kept the view.
- * A keyboard (no gamepad) keeps the game's own digital layout. "Original" registers nothing: the faithful path.
+ * Mirror mode: see steer_mirror below. PC_MIRROR_STEER=0 keeps the game's own mirrored stick steering (test runs).
+ * A keyboard (no gamepad) keeps the game's own digital layout. "Original" leaves the pad and the steering alone.
  * PC_CONTROLS=0/1 overrides the launcher for a test run. Debug: mod_cmd pc_controls.
  * Addresses: SCUS-94187 CAR.EXE; scratchpad.md "Phase 1 step 6" and "Feature 5" (local). */
 
@@ -35,6 +36,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cpu_state.h"
+#include "mod_memory.h"
 #include "mod_plugins.h"
 
 #define ID "pc.controls"
@@ -52,17 +55,44 @@
 #define PEDAL_DEAD 24 /* of 255: a trigger or the right stick must pass this before it counts */
 #define TRIGGER_HELD 8 /* of 255: a trigger past this is a pedal, and its L2 / R2 bit is dropped */
 
-static int s_modern = 1;
-static uint64_t s_frames, s_presented;
+static int s_modern = 1, s_mirror_steer = 1;
+static uint64_t s_frames, s_presented, s_mirrored;
 
+/* Mirror mode with the stick. The game's control reader (0x80076EB4) limits how far the steering moves in one step by its
+ * distance from the target, and mirrors the target (0xFF0 - steering) only after that. In mirror mode the distance is thus
+ * measured to the wrong side: the steering reached a turn in 10 VBlanks instead of 22, and a centred stick held it 11 to
+ * 14 off centre (player report, 0.5.3; the D-pad is not affected). Modern mirrors the target before the
+ * limit, so a turn is the exact mirror image of the same turn in the normal mode. Original keeps the game's own way. */
+#define PC_MIRROR 0x8005D2C0u /* nonzero: mirror mode */
+#define REG_V0 2
+#define REG_S0 16
+static int s_flipped; /* the target of this call is mirrored already */
+static void steer_mirror(struct CPUState* cpu, uint32_t a) { /* s0: the stick's target, signed from centre */
+    (void)a;
+    s_flipped = s_modern && s_mirror_steer && psx_mod_read_word(PC_MIRROR) != 0u;
+    if (!s_flipped) return;
+    cpu->gpr[REG_S0] = 0u - cpu->gpr[REG_S0];
+    s_mirrored++;
+}
+static void steer_flip(struct CPUState* cpu, uint32_t a) { /* v0: the game's mirror setting; the neGcon comes here too */
+    (void)a;
+    if (s_flipped) cpu->gpr[REG_V0] = 0;
+    s_flipped = 0;
+}
+
+/* The game steers by 0x7F0 - 16 * x: straight ahead is x = 127, not the pad's rest value 128, which held the steering a
+ * little to the right (2 to 5 of 0x800 at speed) and let the car drift on a straight. 0 and 254 are the two full locks. */
+#define STEER_CENTRE 0x7F
+#define STEER_LEFT 0u
+#define STEER_RIGHT 254u
 static uint32_t steer_axis(uint32_t lx) {
     const int d = (int)lx - 0x80;
-    const int a = d < 0 ? -d : d;
-    if (a <= STICK_DEAD) return 0x80;
+    int a = d < 0 ? -d : d;
+    if (a <= STICK_DEAD) return STEER_CENTRE;
+    if (a > 127) a = 127; /* the stick's left end is one step longer: the same turn both ways */
     /* Rescale past the dead zone so the stick's full travel is still full lock. */
-    const int r = (a - STICK_DEAD) * 128 / (128 - STICK_DEAD);
-    const int v = 0x80 + (d < 0 ? -r : r);
-    return (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    const int r = (a - STICK_DEAD) * 127 / (127 - STICK_DEAD);
+    return (uint32_t)(STEER_CENTRE + (d < 0 ? -r : r));
 }
 static uint32_t pedal(uint32_t v) { /* 0..255 with a dead zone, rescaled to full travel */
     if (v <= PEDAL_DEAD) return 0;
@@ -80,8 +110,8 @@ static int transform(const PSXModPadFrame* in, PSXModPadOutput* out) {
     if (!(b & PAD_R3)) b = (b | PAD_R3) & ~PAD_L2;
     /* Steering: left stick, or the D-pad at full lock. */
     uint32_t lx = steer_axis(in->lx);
-    if (!(b & PAD_LEFT)) lx = 0;
-    else if (!(b & PAD_RIGHT)) lx = 255;
+    if (!(b & PAD_LEFT)) lx = STEER_LEFT;
+    else if (!(b & PAD_RIGHT)) lx = STEER_RIGHT;
     /* Pedals: triggers, Cross/Square, or the right stick, whichever is pressed furthest. */
     const int ry = (int)in->ry - 0x80;
     uint32_t thr = (in->host_flags & PSX_MOD_PAD_HOST_RT) ? pedal(in->host_rt) : 0;
@@ -113,6 +143,7 @@ static const PSXModPadTransform k_transform = {
 
 static void apply(void) {
     s_modern = psx_mod_option_bool(!psx_mod_option_is("controls", "original"), "PC_CONTROLS");
+    s_mirror_steer = psx_mod_option_bool(1, "PC_MIRROR_STEER");
     for (uint32_t p = 0; p < 2; p++) (void)psx_mod_set_pad_transform(p, s_modern ? &k_transform : NULL);
 }
 static void activate(void) {
@@ -128,12 +159,14 @@ static int option_changed(const char* option_id, const char* value) {
 }
 static int command(const char* args, char* reply, int cap) {
     (void)args;
-    return snprintf(reply, (size_t)cap, "{\"modern\":%d,\"frames\":%llu,\"presented\":%llu}", s_modern,
-                    (unsigned long long)s_frames, (unsigned long long)s_presented);
+    return snprintf(reply, (size_t)cap, "{\"modern\":%d,\"frames\":%llu,\"presented\":%llu,\"mirrored\":%llu}", s_modern,
+                    (unsigned long long)s_frames, (unsigned long long)s_presented, (unsigned long long)s_mirrored);
 }
 
 PSX_MOD_CONSTRUCTOR(pc_register_controls) {
     (void)psx_mod_register_command("pc_controls", command);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80077A5Cu, 0x3C0338E3u, steer_mirror); /* lui v1,0x38E3 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80077ACCu, 0x10400003u, steer_flip);   /* beq v0,zr */
     (void)psx_mod_register_activation_plugin(ID, activate);
     (void)psx_mod_register_option_changed_plugin(ID, option_changed);
 }

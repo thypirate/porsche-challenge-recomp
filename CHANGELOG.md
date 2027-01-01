@@ -13,6 +13,11 @@ launcher.
 
 ### Fixed
 
+- **Mirror mode steers like the normal mode with an analog stick.** The game's own mirror mode turned the wheels about
+  twice as fast and held the car slightly off centre, so it oversteered easily. This is part of the Modern controls;
+  Original keeps the game's own steering. The D-pad was not affected.
+- **The car goes straight when you let go of the stick.** With the Modern controls a released stick still steered a
+  little to the right, so the car drifted on long straights, in the normal mode too.
 - **Vulkan: changing the aspect ratio during play can no longer hang the game** or upset the graphics driver. After a
   serious graphics error the picture now stops while the game keeps running, instead of a crash. Only builds made with
   the Vulkan SDK installed have the Vulkan renderer; OpenGL, the default, never had this fault.

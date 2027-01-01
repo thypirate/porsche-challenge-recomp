@@ -8,7 +8,7 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
 
 > [!NOTE]
 > Unofficial port (latest release:
-> [v0.5.3](https://github.com/thypirate/porsche-challenge-recomp/releases/tag/v0.5.3)). **The game is playable.** You need
+> [v0.5.4](https://github.com/thypirate/porsche-challenge-recomp/releases/tag/v0.5.4)). **The game is playable.** You need
 > your own copy of the game, which is not included. A BIOS dump of your own console is recommended; without one the
 > free OpenBIOS is used.
 
@@ -20,7 +20,7 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
   time and recompiled, so almost all of it runs as native code.
 - **Tested**: all 12 practice tracks (normal, long and interactive), a championship race, time trial, two-player and
   the attract demo.
-- **Released**: [v0.5.3](../../releases/tag/v0.5.3), build kits for Windows, Linux and macOS.
+- **Released**: [v0.5.4](../../releases/tag/v0.5.4), build kits for Windows, Linux and macOS.
 
 # Features
 

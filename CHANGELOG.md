@@ -11,6 +11,8 @@ launcher.
 
 ## [Unreleased]
 
+## [0.5.4] - 2027-01-01
+
 ### Fixed
 
 - **Mirror mode steers like the normal mode with an analog stick.** The game's own mirror mode turned the wheels about

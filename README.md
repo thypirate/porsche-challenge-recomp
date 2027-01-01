@@ -24,32 +24,29 @@ Static recompilation of **Porsche Challenge** (USA, SCUS-94187) built on
 
 # Features
 
-Set in the game's launcher, and some of them in the in-game menu too. Each one can be switched back to the original.
-The cars, tracks and handling stay as they were.
+Set in the launcher; some settings are also in the in-game menu. Each one can be switched back to the original. Cars,
+tracks and handling stay unchanged.
 
-- **60 fps Smooth Motion**: races run at 60 fps instead of 30, built from the game's own geometry. The
-  game itself still runs at its original speed. Two-player split screen included.
-- **High resolution**: the game can be drawn at up to 4K and beyond, and keeps 60 fps at 4K.
-- **Widescreen**: 16:9 in races, or fit the window up to 21:9 on ultrawide screens, with the sky, scenery and track
-  filling the extra width. Menus, loading screens and movies stay 4:3. Two-player split screen goes wide too, with
-  the line between the two views running the full width.
-- **Far view**: in one-player races the track and scenery are drawn about twice as far ahead, in the attract demo
-  too.
-- **No road gaps**: the original sometimes left out a piece of road next to the car, which showed as white lines or
-  frozen streaks in the bumper camera. It is now drawn. A rare gap can remain when the car is sideways or goes the
-  wrong way.
-- **Full car detail**: in one-player races every car is drawn with its full model, with wheels and lights at any
-  distance, and no car disappears when many are on screen.
-- **Steady geometry (PGXP)**: roads, walls and scenery no longer wobble or show cracks between polygons, and
-  textures no longer warp. Close-up cars and drivers are drawn in their true front-to-back order.
-- **Look settings**: steadier 3D textures with less shimmer in the distance, fine dithering instead of the PS1's
-  coarse grain, and a light sharpen and colour polish on 3D only. The HUD, menus and movies keep their original
-  pixels. Vivid, Cinematic and Crisp presets are also available.
+- **60 fps Smooth Motion**: races run at 60 fps instead of 30, also in two-player split screen. The game itself keeps
+  its original speed.
+- **High resolution**: up to 4K and beyond, while keeping 60 fps at 4K.
+- **Widescreen**: 16:9 in races, or fit the window up to 21:9. Menus, loading screens and movies stay 4:3.
+  Two-player split screen is wide too, and its dividing line runs the full width.
+- **Far view**: in one-player races and the attract demo, the track and scenery are drawn about twice as far ahead.
+- **No road gaps**: pieces of road that the original sometimes left out next to the car are now drawn. A rare gap
+  can remain when the car is sideways or goes the wrong way.
+- **Full car detail**: in one-player races every car uses its full model, with wheels and lights at any distance. No
+  car disappears when many are on screen.
+- **Steady geometry (PGXP)**: roads, walls and scenery no longer wobble or show cracks, and textures no longer warp.
+  Close-up cars and drivers use the right front-to-back order.
+- **Look settings**: steadier 3D textures, less shimmer in the distance, fine dithering, and a light sharpen and
+  colour polish on 3D only. The HUD, menus and movies keep their original pixels. Vivid, Cinematic and Crisp presets
+  are available.
 - **Analog controls**: with a gamepad, the right trigger is the throttle and the left trigger the brake, both
-  pressure-sensitive, and the left stick steers. Clicking the right stick (R3) changes the camera.
-- **In-game menu** in the game's own style (F10, Ctrl+L or Select + L3): display, graphics, audio, game and system pages.
+  pressure-sensitive. The left stick steers. A right-stick click (R3) changes the camera.
+- **In-game menu** (F10, Ctrl+L or Select + L3): display, graphics, audio, game and system pages.
   The full menu needs the OpenGL renderer; other renderers keep the small menu.
-- **Button remapping**: keyboard and gamepad buttons can be changed on the launcher's Controller page.
+- **Button remapping**: change keyboard and gamepad buttons on the launcher's Controller page.
 
 |           |                              |
 | --------- | ---------------------------- |
@@ -67,30 +64,30 @@ You need:
 - **Recommended: an SCPH-1001 BIOS** dumped from your own console. Without one, the bundled
   [OpenBIOS](https://github.com/grumpycoders/pcsx-redux) (a free PS1 BIOS) is used.
 
-- Windows 10 or later (64-bit) and about 3 GB of free disk space. Linux and macOS kits exist but are untested for
-  this game.
+- Windows 10 or later (64-bit) and about 3 GB of free disk space. Linux and macOS kits exist but are untested for this
+  game.
 
-Get the newest **build kit** from the [Releases](../../releases) page (on Windows,
+Get the newest **build kit** from the [Releases](../../releases) page (Windows:
 `PorscheChallenge-vX.Y.Z-windows-x64-build-kit.zip`). A kit is not the game: it is the source plus a launcher that
-builds the game on your computer from your own disc. A kit holds no game code, disc data or Sony BIOS.
+builds the game on your computer from your own disc. It holds no game code, disc data or Sony BIOS.
 
 1. Extract the kit to a short folder, such as `C:\Porsche`.
-2. Double-click **`PorscheChallenge.exe`**. The first time, it downloads the build tools once (about 200 MB, with their
+2. Double-click **`PorscheChallenge.exe`**. The first start downloads the build tools once (about 200 MB, with their
    own Python).
-3. Press **Browse** and pick your disc's `.cue` file. A BIOS is optional.
-4. Press **Generate & rebuild**. It checks the disc and builds the game in a few minutes, then starts it.
+3. Press **Browse** and choose your disc's `.cue` file. A BIOS is optional.
+4. Press **Generate & rebuild**. It checks the disc, builds in a few minutes, then starts the game.
 5. To play again, double-click `PorscheChallenge.exe`.
 
-A disc that is not the expected dump stops the build and changes nothing. `Build_From_Disc.cmd` in the kit does the
-same build from a console window (it needs Python, or uses the one the setup installed). `BUILD_FROM_DISC.txt` in
-the kit has the details, and the Linux and macOS steps.
+A disc that is not the expected dump stops the build and changes nothing. `Build_From_Disc.cmd` runs the same build in
+a console window. It needs Python, or uses the one the setup installed. `BUILD_FROM_DISC.txt` has the details and the
+Linux and macOS steps.
 
 # Report a bug
 
 Found a bug? [Open a bug report](https://github.com/thypirate/porsche-challenge-recomp/issues/new?template=bug_report.yml).
-The form asks for the kit version, your system, your settings and where in the game it happened. A screenshot, a
-short video or a save state helps most. If the game crashed or froze, also attach `psx_last_run_report.json` from
-the kit folder or its `build-release` folder (it holds folder paths, so replace your user name in it first).
+The form asks for your kit version, system, settings and where in the game it happened. A screenshot, short video or
+save state helps most. For a crash or freeze, also attach `psx_last_run_report.json` from the kit folder or its
+`build-release` folder. It holds folder paths, so replace your user name in it first.
 
 # Build from source
 

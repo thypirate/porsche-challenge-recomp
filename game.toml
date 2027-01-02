@@ -142,6 +142,10 @@ screen_x_sites = [
   "0x8002026C",                                             # segment extra mesh: `addiu +199; sltiu 0x38f`
 ]
 
+[launcher]
+# Where the launcher looks for a newer release, at most once a day. The player can turn it off.
+update_repo = "thypirate/porsche-challenge-recomp"
+
 [controller]
 default_mode = "digital"
 

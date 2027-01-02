@@ -47,6 +47,9 @@ tracks and handling stay unchanged.
 - **In-game menu** (F10, Ctrl+L or Select + L3): display, graphics, audio, game and system pages.
   The full menu needs the OpenGL renderer; other renderers keep the small menu.
 - **Button remapping**: change keyboard and gamepad buttons on the launcher's Controller page.
+- **Notice of a new version** in the launcher. The launcher tells you when a new version is out. It asks GitHub at most
+  once a day and downloads nothing. GitHub sees your internet address, as with every visit. You can turn it
+  off under Settings, General.
 
 |           |                              |
 | --------- | ---------------------------- |

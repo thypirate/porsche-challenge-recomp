@@ -25,8 +25,8 @@ Status (2027-01-01): first release 0.1.0 (2026-12-19), latest 0.5.4 (`CHANGELOG.
 The whole game runs natively and every planned
 feature is on `main`: Smooth Motion 60 fps (one and two players), Far view, full car models, widescreen, PGXP, look
 settings, analog controls, plus the road gap, retry-screen and attract demo fixes. The game is
-playable, and releases are made as `docs/RELEASING.md` describes. Next steps: `plan.md` (local) and the newest entries in
-`scratchpad.md` (local).
+playable, and releases are made as `docs/RELEASING.md` describes. Next steps: `plan.md` (local) and the "Session
+handoff" in `scratchpad.md` (local).
 
 ## Windows build (primary)
 
@@ -80,6 +80,7 @@ code in `src/` that registers hooks at game addresses.
 | `src/pc_road.c` | `pc.fix.road` (`pc.road`) | road gaps and ground next to the car, tyre marks, ground out of view; its own package so the fixes stay on with Detail off |
 | `src/pc_widescreen.c` | `pc.enhancement.widescreen` (`pc.widescreen`) | 16:9 to 21:9, sky, split line, margins while a race loads |
 | `src/pc_controls.c` | `pc.enhancement.controls` (`pc.controls`) | triggers, stick, R3 camera |
+| `src/pc_game_menu.c` | none | the in-game menu with its page "Game", and the look of the save states screen and the launcher |
 
 - **Every hooked instruction address must be in `game.toml` `mod_instruction_sites`**, followed by `generate` and
   `rebuild`. An unlisted address never fires, with no error.
@@ -99,15 +100,15 @@ code in `src/` that registers hooks at game addresses.
   `--help`, and an unknown flag launches the game. `PSX_BIOS_HLE=0` gives the full LLE BIOS boot.
 - **Ports: Porsche Challenge uses 4700-4799** (SF1 4600-4699, SF2 4500-4599, SF3 43xx/44xx on this PC). Give
   each agent or worktree its own port, or let the smoke test pick a free one (`--port 0`).
-- **Muted, controller-blocked test runs.** Set `SDL_AUDIODRIVER=dummy`, and block a connected pad from feeding
-  hidden runs: `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=0 SDL_XINPUT_ENABLED=0 SDL_JOYSTICK_RAWINPUT=0
-  SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_WGI=0 SDL_DIRECTINPUT_ENABLED=0 SDL_JOYSTICK_DIRECTINPUT=0
-  SDL_JOYSTICK_GAMEINPUT=0 SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0001/0x0001` (the last one hides a Steam
-  Controller, which gets past the others).
+- **Muted, controller-blocked test runs.** Set `SDL_AUDIO_DRIVER=dummy` and `SDL_AUDIODRIVER=dummy`, and block a
+  connected pad from feeding hidden runs: `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=0 SDL_XINPUT_ENABLED=0
+  SDL_JOYSTICK_RAWINPUT=0 SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_WGI=0 SDL_DIRECTINPUT_ENABLED=0
+  SDL_JOYSTICK_DIRECTINPUT=0 SDL_JOYSTICK_GAMEINPUT=0 SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0001/0x0001` (the
+  last one hides a Steam Controller, which gets past the others).
 - Game state: the word at 0x8005E988 is the loaded code file (1 `MENU.BIN`, 2 `GAME.BIN`); s8 0x800CC2E8 is the race
   phase (1 countdown, 0 racing, -1 over); 0x8009BABC is the race tick; u8 0x800D4977 is the number of players.
 - Savestate library of every track, the main menu, a championship race and a two-player race:
-  `scripts/make_track_saves.py` (local result: `analysis/tracksaves/library-pgxp`). Savestates load only on a build with
+  `scripts/make_track_saves.py` (local result: `analysis/tracksaves/library-0.5.2`). Savestates load only on a build with
   the same layout. After a load, the first 5 or so frames were drawn before the save: compare from the 6th on.
 - Measure the cost of a change as CPU time per vblank with `PC_SMOOTH_GOVERNOR=0`, old and new runs interleaved. The
   number of drawn in-betweens swings with the PC's load.
@@ -175,8 +176,9 @@ It does not cover compiled overlay code, the governor, Vulkan or scene functions
 - **Evidence over inference.** A finding cites an address plus a debug-server observation or a disassembly
   reference; mark each line O (observed) or I (inferred). Anything else is an open question.
 - **Same feel.** Features clean up or smooth what the game already shows (60 fps, widescreen, resolution, filters,
-  remapping). No new effects, no AI art or upscales, no change to how the cars handle. No official art (logo, cover,
-  box art) in the repo, README or kits.
+  remapping). No new effects, no AI art or upscales, no change to how the cars handle, with one exception that the
+  user asked for: with Modern controls the stick steers in mirror mode as in normal mode, and a released stick steers 0.
+  No official art (logo, cover, box art) in the repo, README or kits.
 - **Branches and commits.** Every fix, feature or chore gets its own new branch from `main`. Commit only after
   the user has tested and OK'd the change; push only when asked (push the fork first when the submodule pointer
   moved). Subjects `feat: …`, `fix: …`, `chore: …`; the body says why and gives the evidence. The repo's local git
@@ -187,7 +189,7 @@ It does not cover compiled overlay code, the governor, Vulkan or scene functions
 ## Conventions
 
 - `scratchpad.md` (local) is the running log: baseline facts, findings, decisions, open questions, and a
-  "Session handoff" at the end. `plan.md` (local) holds the phases and the next steps. Read both first; update both
+  "Session handoff" at the top. `plan.md` (local) holds the phases and the next steps. Read both first; update both
   after every change or decision.
 - **Agent skills.** Load `ps1-recomp` before PSXRecomp work. It is a copy from `thypirate/psx-recomp-skills` in
   `.claude/skills/` and `.agents/skills/` (gitignored). Re-copy it after each skills release. A new worktree

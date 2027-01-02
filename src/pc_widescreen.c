@@ -7,7 +7,7 @@
  * Races are wide; menus, loading screens and movies stay 4:3: game.toml [widescreen] gameplay_state_addr is the
  * loaded-overlay word 0x8005E988 (1 MENU.BIN, 2 GAME.BIN; scratchpad "overlays check", local).
  * Two-player races (u8 0x800D4977 = 2) are wide too when the 8 MB RAM mode is on (the default, Full car detail),
- * with the split line drawn across the margins (below); without it they stay 4:3. Two-player stays at 30 fps.
+ * with the split line drawn across the margins (below); without it they stay 4:3. They run at 60 fps too.
  * O 2026-12-17 (present_shot, Stuttgart two-player save, 16:9, driving): both views wide, rows 119-120 black at the
  * left margin, centre and right margin in every shot.
  *
